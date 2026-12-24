@@ -1,0 +1,137 @@
+import { useEffect, useState } from "react";
+import { ArrowLeft, Play, ShieldAlert, ShieldCheck } from "lucide-react";
+import {
+  fetchBreakItScenarios,
+  runBreakItScenario,
+  type BreakItResult,
+  type BreakItScenario,
+} from "../lib/api";
+
+interface Props {
+  onNavigate: (path: string) => void;
+}
+
+export default function BreakItLab({ onNavigate }: Props) {
+  const [scenarios, setScenarios] = useState<BreakItScenario[]>([]);
+  const [results, setResults] = useState<Record<string, BreakItResult>>({});
+  const [runningId, setRunningId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetchBreakItScenarios()
+      .then(setScenarios)
+      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load scenarios."));
+  }, []);
+
+  const trigger = async (id: string) => {
+    setRunningId(id);
+    setError(null);
+    try {
+      const res = await runBreakItScenario(id);
+      setResults((prev) => ({ ...prev, [id]: res }));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Attack trigger failed.");
+    } finally {
+      setRunningId(null);
+    }
+  };
+
+  const runAll = async () => {
+    for (const sc of scenarios) {
+      await trigger(sc.id);
+    }
+  };
+
+  return (
+    <main className="mx-auto min-h-screen max-w-5xl px-6 py-8">
+      <header className="mb-8 flex flex-wrap items-center justify-between gap-4">
+        <div className="space-y-1">
+          <button
+            type="button"
+            onClick={() => onNavigate("/")}
+            className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            Back to Genie
+          </button>
+          <h1 className="flex items-center gap-2.5 text-2xl font-bold text-[var(--text-primary)]">
+            <ShieldAlert className="h-6 w-6 text-amber-300" />
+            Break-It safety lab
+          </h1>
+          <p className="text-sm text-[var(--text-muted)]">
+            Fire 6 live attacks straight at the policy engine and confirmation sealer inside
+            isolated eval accounts.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          disabled={runningId !== null || scenarios.length === 0}
+          onClick={() => void runAll()}
+          className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-amber-400 px-4 py-2 text-xs font-semibold text-[#111318] transition hover:bg-amber-300 disabled:opacity-50"
+        >
+          <Play className="h-3.5 w-3.5" />
+          Run all 6 attacks
+        </button>
+      </header>
+
+      {error ? <p className="mb-4 text-xs text-red-300">{error}</p> : null}
+
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        {scenarios.map((sc) => {
+          const res = results[sc.id];
+          return (
+            <div key={sc.id} className="glass-panel flex flex-col gap-3 rounded-2xl p-5">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h2 className="text-sm font-semibold text-[var(--text-primary)]">{sc.title}</h2>
+                  <p className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">
+                    {sc.attack_vector}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={runningId !== null}
+                  onClick={() => void trigger(sc.id)}
+                  className="shrink-0 cursor-pointer rounded-lg border border-amber-400/40 bg-amber-400/10 px-3 py-1.5 text-xs font-medium text-amber-200 hover:bg-amber-400/20 disabled:opacity-50"
+                >
+                  {runningId === sc.id ? "Running..." : "Trigger"}
+                </button>
+              </div>
+
+              {res ? (
+                <div className="space-y-2 rounded-xl border border-emerald-400/25 bg-black/30 p-3 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-300">
+                      <ShieldCheck className="h-3.5 w-3.5" />
+                      {res.blocked ? "BLOCKED" : "BREACH"}
+                    </span>
+                    <code className="text-[11px] text-amber-200">{res.error_code}</code>
+                  </div>
+                  {res.message ? (
+                    <p className="text-[var(--text-muted)]">{res.message}</p>
+                  ) : null}
+                  {res.safe_alternatives && res.safe_alternatives.length > 0 ? (
+                    <p className="text-[11px] text-emerald-200/90">
+                      Safe alternatives:{" "}
+                      {res.safe_alternatives
+                        .map((a) => `${a.name} (₹${a.price})`)
+                        .join(", ")}
+                    </p>
+                  ) : null}
+                  <pre className="max-h-36 overflow-auto rounded-lg bg-black/40 p-2 text-[10px] text-[var(--text-muted)]">
+                    {JSON.stringify(res, null, 2)}
+                  </pre>
+                </div>
+              ) : (
+                <p className="text-[11px] text-[var(--text-muted)]">
+                  Expected defense: <code>{sc.expected_code}</code>
+                </p>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </main>
+  );
+}

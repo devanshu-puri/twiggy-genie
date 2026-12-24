@@ -1,0 +1,178 @@
+import { useState, type FormEvent } from "react";
+import { X } from "lucide-react";
+import { ALLERGENS, CITIES, DIETS, type DietType, type User } from "../lib/api";
+
+interface Props {
+  user: User;
+  onClose: () => void;
+  onSave: (updates: {
+    diet: DietType;
+    allergens: string[];
+    city: string;
+    address: string;
+    default_budget: number;
+  }) => Promise<void>;
+}
+
+export default function ProfileModal({ user, onClose, onSave }: Props) {
+  const [diet, setDiet] = useState<DietType>(user.profile.diet);
+  const [allergens, setAllergens] = useState<string[]>(user.profile.allergens);
+  const [city, setCity] = useState<string>(user.profile.city);
+  const [address, setAddress] = useState<string>(user.profile.address);
+  const [budget, setBudget] = useState<string>(String(user.profile.default_budget));
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const toggleAllergen = (item: string) => {
+    setAllergens((prev) =>
+      prev.includes(item) ? prev.filter((a) => a !== item) : [...prev, item],
+    );
+  };
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    setError(null);
+    try {
+      await onSave({
+        diet,
+        allergens,
+        city,
+        address: address.trim() || `${city} City Center`,
+        default_budget: Math.max(0, Number.parseInt(budget || "0", 10) || 0),
+      });
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not update profile.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
+      <form
+        onSubmit={(e) => void handleSubmit(e)}
+        className="glass-panel w-full max-w-md space-y-4 rounded-2xl p-6 shadow-2xl"
+      >
+        <div className="flex items-center justify-between border-b border-white/10 pb-3">
+          <h2 className="text-base font-semibold text-[var(--text-primary)]">
+            Safety profile & address
+          </h2>
+          <button
+            type="button"
+            onClick={onClose}
+            className="cursor-pointer rounded-lg p-1 text-[var(--text-muted)] hover:bg-white/10 hover:text-[var(--text-primary)]"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <div>
+          <label className="mb-1.5 block text-xs font-medium text-[var(--text-muted)]">Diet</label>
+          <div className="grid grid-cols-4 gap-2">
+            {DIETS.map((d) => (
+              <button
+                key={d}
+                type="button"
+                onClick={() => setDiet(d)}
+                className={`cursor-pointer rounded-lg border px-2 py-1.5 text-xs font-medium capitalize transition ${
+                  diet === d
+                    ? "border-amber-400/60 bg-amber-400/15 text-amber-200"
+                    : "border-white/10 bg-white/5 text-[var(--text-muted)] hover:bg-white/10"
+                }`}
+              >
+                {d}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div>
+          <label className="mb-1.5 block text-xs font-medium text-[var(--text-muted)]">
+            Allergens to block
+          </label>
+          <div className="flex flex-wrap gap-1.5">
+            {ALLERGENS.map((item) => {
+              const active = allergens.includes(item);
+              return (
+                <button
+                  key={item}
+                  type="button"
+                  onClick={() => toggleAllergen(item)}
+                  className={`cursor-pointer rounded-full border px-2.5 py-1 text-xs transition ${
+                    active
+                      ? "border-red-400/50 bg-red-500/15 text-red-200"
+                      : "border-white/10 bg-white/5 text-[var(--text-muted)] hover:bg-white/10"
+                  }`}
+                >
+                  {item.replace("_", " ")}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className="mb-1 block text-xs font-medium text-[var(--text-muted)]">City</label>
+            <select
+              value={city}
+              onChange={(e) => setCity(e.target.value)}
+              className="w-full rounded-lg border border-white/15 bg-[#0f131a] px-3 py-2 text-sm text-[var(--text-primary)]"
+            >
+              {CITIES.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium text-[var(--text-muted)]">
+              Default budget (₹)
+            </label>
+            <input
+              type="number"
+              min={0}
+              value={budget}
+              onChange={(e) => setBudget(e.target.value)}
+              className="w-full rounded-lg border border-white/15 bg-[#0f131a] px-3 py-2 text-sm text-[var(--text-primary)]"
+            />
+          </div>
+        </div>
+
+        <div>
+          <label className="mb-1 block text-xs font-medium text-[var(--text-muted)]">
+            Server-locked delivery address
+          </label>
+          <input
+            type="text"
+            value={address}
+            onChange={(e) => setAddress(e.target.value)}
+            className="w-full rounded-lg border border-white/15 bg-[#0f131a] px-3 py-2 text-sm text-[var(--text-primary)]"
+          />
+        </div>
+
+        {error ? <p className="text-xs text-red-300">{error}</p> : null}
+
+        <div className="flex justify-end gap-2 pt-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="cursor-pointer rounded-lg border border-white/15 px-3.5 py-2 text-xs text-[var(--text-muted)] hover:bg-white/5"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            disabled={saving}
+            className="cursor-pointer rounded-lg bg-amber-400 px-4 py-2 text-xs font-semibold text-[#111318] hover:bg-amber-300 disabled:opacity-50"
+          >
+            {saving ? "Saving..." : "Save profile"}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}

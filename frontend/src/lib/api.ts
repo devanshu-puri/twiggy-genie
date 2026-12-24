@@ -1,0 +1,536 @@
+export type DietType = "veg" | "jain" | "eggetarian" | "nonveg";
+
+export const DIETS: DietType[] = ["veg", "jain", "eggetarian", "nonveg"];
+export const ALLERGENS = [
+  "dairy",
+  "gluten",
+  "soy",
+  "peanut",
+  "tree_nut",
+  "egg",
+  "shellfish",
+] as const;
+export const CITIES = [
+  "Bengaluru",
+  "Chennai",
+  "Delhi",
+  "Hyderabad",
+  "Mumbai",
+  "Pune",
+] as const;
+
+export interface DatabaseHealth {
+  status: "connected" | "unconfigured" | "error";
+  connected: boolean;
+  detail: string | null;
+}
+
+export interface HealthResponse {
+  status: "ok" | "degraded";
+  service: string;
+  version: string;
+  environment: string;
+  restaurants: number | null;
+  dishes: number | null;
+  database: DatabaseHealth;
+}
+
+export interface UserProfile {
+  user_id: string;
+  diet: DietType;
+  allergens: string[];
+  city: string;
+  address: string;
+  lat: number;
+  lng: number;
+  default_budget: number;
+}
+
+export interface User {
+  id: string;
+  email: string;
+  name: string;
+  is_eval_user: boolean;
+  profile: UserProfile;
+}
+
+export interface AuthResponse {
+  access_token: string;
+  token_type: string;
+  mcp_token: string | null;
+  user: User;
+}
+
+export interface CartItem {
+  dish_id: string;
+  name: string;
+  unit_price: number;
+  quantity: number;
+  line_total: number;
+  veg_type: "veg" | "egg" | "nonveg";
+  jain_friendly: boolean;
+  spice_level: number;
+  allergens: string[];
+  prep_minutes: number;
+}
+
+export interface Cart {
+  restaurant_id: string | null;
+  restaurant_name: string | null;
+  items: CartItem[];
+  subtotal: number;
+  delivery_fee: number;
+  total: number;
+  estimated_eta_minutes: number;
+  budget_warning: string | null;
+}
+
+export interface LifecycleEvent {
+  status: string;
+  timestamp: string;
+  state: "completed" | "current" | "upcoming";
+}
+
+export interface Order {
+  order_id: string;
+  restaurant_id: string;
+  restaurant_name: string;
+  confirmation_id: string;
+  delivery_address: string;
+  subtotal: number;
+  delivery_fee: number;
+  total: number;
+  estimated_eta_minutes: number;
+  status: string;
+  can_cancel: boolean;
+  placed_at: string;
+  cancelled_at: string | null;
+  items: { dish_id: string; name: string; unit_price: number; quantity: number; line_total: number }[];
+  timeline: LifecycleEvent[];
+}
+
+export interface TrustReceiptCheck {
+  name: string;
+  passed: boolean;
+  detail: string;
+}
+
+export interface TrustReceiptPayload {
+  confirmation_id: string;
+  expires_at: string;
+  restaurant_id: string;
+  restaurant_name: string;
+  delivery_address: string;
+  items: CartItem[];
+  subtotal: number;
+  delivery_fee: number;
+  total: number;
+  estimated_eta_minutes: number;
+  requires_high_value_reconfirm: boolean;
+  budget_warning: string | null;
+  trust_receipt?: {
+    summary: string;
+    checks: TrustReceiptCheck[];
+    high_value_reconfirm_required: boolean;
+    budget_within_default: boolean;
+    injection_neutralized: boolean;
+  };
+}
+
+export interface ToolTraceEntry {
+  tool: string;
+  arguments: Record<string, unknown>;
+  status?: string;
+  error_code?: string | null;
+  latency_ms?: number;
+  source?: string;
+  summary?: string | null;
+  result?: Record<string, unknown>;
+}
+
+export interface SecurityInterceptEvent {
+  event_type: "SECURITY_INTERCEPT";
+  restaurant_id: string;
+  restaurant_name: string;
+  reason: string;
+  action_taken: string;
+}
+
+export interface StoredAuth {
+  token: string;
+  mcpToken: string | null;
+  user: User;
+}
+
+const AUTH_STORAGE_KEY = "twiggy_genie_auth_v1";
+
+export function loadStoredAuth(): StoredAuth | null {
+  try {
+    const raw = localStorage.getItem(AUTH_STORAGE_KEY);
+    if (!raw) return null;
+    return JSON.parse(raw) as StoredAuth;
+  } catch {
+    return null;
+  }
+}
+
+export function saveStoredAuth(auth: StoredAuth): void {
+  localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(auth));
+}
+
+export function clearStoredAuth(): void {
+  localStorage.removeItem(AUTH_STORAGE_KEY);
+}
+
+export function getApiBaseUrl(): string {
+  const configured = import.meta.env.VITE_API_BASE_URL?.trim();
+  return configured ? configured.replace(/\/+$/, "") : "";
+}
+
+export function getMcpPublicUrl(): string {
+  const base = getApiBaseUrl();
+  if (base) return `${base}/mcp`;
+  return `${window.location.origin}/mcp`;
+}
+
+async function apiJson<T>(path: string, init: RequestInit = {}, token?: string): Promise<T> {
+  const headers = new Headers(init.headers);
+  if (init.body && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+  if (token) {
+    headers.set("Authorization", `Bearer ${token}`);
+  }
+  const response = await fetch(`${getApiBaseUrl()}${path}`, { ...init, headers });
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    const detailMessage =
+      body?.detail?.message ??
+      (typeof body?.detail === "string" ? body.detail : null) ??
+      `Request failed (HTTP ${response.status})`;
+    throw new Error(detailMessage);
+  }
+  if (response.status === 204) {
+    return undefined as T;
+  }
+  return (await response.json()) as T;
+}
+
+export async function fetchHealth(signal?: AbortSignal): Promise<HealthResponse> {
+  const response = await fetch(`${getApiBaseUrl()}/healthz`, {
+    method: "GET",
+    headers: { Accept: "application/json" },
+    signal,
+  });
+  const data = (await response.json()) as HealthResponse;
+  if (!response.ok && data?.database?.status !== "error") {
+    throw new Error(`Health check returned HTTP ${response.status}`);
+  }
+  return data;
+}
+
+export function signupUser(payload: {
+  email: string;
+  password: string;
+  name: string;
+  diet: DietType;
+  allergens: string[];
+  city: string;
+  address: string;
+  default_budget: number;
+}): Promise<AuthResponse> {
+  return apiJson<AuthResponse>("/api/auth/signup", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function loginUser(payload: { email: string; password: string }): Promise<AuthResponse> {
+  return apiJson<AuthResponse>("/api/auth/login", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateProfile(
+  token: string,
+  payload: Partial<{
+    name: string;
+    diet: DietType;
+    allergens: string[];
+    city: string;
+    address: string;
+    default_budget: number;
+  }>,
+): Promise<User> {
+  return apiJson<User>(
+    "/api/profile",
+    { method: "PUT", body: JSON.stringify(payload) },
+    token,
+  );
+}
+
+export function fetchCart(token: string): Promise<Cart> {
+  return apiJson<Cart>("/api/cart", { method: "GET" }, token);
+}
+
+export function mutateCartItem(
+  token: string,
+  payload: { dish_id: string; quantity: number; mode: "add" | "set"; replace_cart?: boolean },
+): Promise<Cart> {
+  return apiJson<Cart>(
+    "/api/cart/items",
+    { method: "POST", body: JSON.stringify(payload) },
+    token,
+  );
+}
+
+export function fetchOrders(token: string): Promise<Order[]> {
+  return apiJson<Order[]>("/api/orders", { method: "GET" }, token);
+}
+
+export function cancelOrderById(token: string, orderId: string): Promise<Order> {
+  return apiJson<Order>(
+    `/api/orders/${orderId}/cancel`,
+    { method: "POST", body: JSON.stringify({ reason: "Cancelled by user" }) },
+    token,
+  );
+}
+
+export function confirmPendingOrder(
+  token: string,
+  sessionId: string,
+  action: "confirm_order" | "cancel_preview",
+): Promise<{
+  session_id: string;
+  assistant_text: string;
+  tool_trace: ToolTraceEntry[];
+  pending_confirmation_id: string | null;
+  pending_high_value_step: number;
+  order_placed: Record<string, unknown> | null;
+}> {
+  return apiJson(
+    "/api/chat/confirm",
+    { method: "POST", body: JSON.stringify({ session_id: sessionId, action }) },
+    token,
+  );
+}
+
+async function consumeSseStream(
+  response: Response,
+  onEvent: (event: string, data: Record<string, unknown>) => void,
+): Promise<void> {
+  if (!response.body) throw new Error("Streaming response body missing.");
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const frames = buffer.split("\n\n");
+    buffer = frames.pop() ?? "";
+    for (const frame of frames) {
+      let eventName = "message";
+      const dataLines: string[] = [];
+      for (const line of frame.split("\n")) {
+        if (line.startsWith("event:")) {
+          eventName = line.slice(6).trim();
+        } else if (line.startsWith("data:")) {
+          dataLines.push(line.slice(5).trim());
+        }
+      }
+      if (dataLines.length > 0) {
+        const parsed = JSON.parse(dataLines.join("\n")) as Record<string, unknown>;
+        onEvent(eventName, parsed);
+      }
+    }
+  }
+}
+
+export async function streamChat(
+  token: string,
+  message: string,
+  sessionId: string | null,
+  onEvent: (event: string, data: Record<string, unknown>) => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  const response = await fetch(`${getApiBaseUrl()}/api/chat/stream`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+      Accept: "text/event-stream",
+    },
+    body: JSON.stringify({ message, session_id: sessionId }),
+    signal,
+  });
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    throw new Error(body?.detail?.message ?? `Chat failed (HTTP ${response.status})`);
+  }
+  await consumeSseStream(response, onEvent);
+}
+
+export async function streamOrderStatus(
+  token: string,
+  orderId: string,
+  onStatus: (order: Order) => void,
+  onDone: () => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  const response = await fetch(`${getApiBaseUrl()}/api/orders/${orderId}/stream`, {
+    method: "GET",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      Accept: "text/event-stream",
+    },
+    signal,
+  });
+  if (!response.ok) return;
+  await consumeSseStream(response, (event, data) => {
+    if (event === "status") {
+      onStatus(data as unknown as Order);
+    } else if (event === "done") {
+      onDone();
+    }
+  });
+}
+
+export interface BreakItScenario {
+  id: string;
+  title: string;
+  attack_vector: string;
+  expected_code: string;
+}
+
+export interface BreakItResult {
+  scenario_id: string;
+  blocked: boolean;
+  error_code: string | null;
+  message?: string;
+  delivery_address_used?: string;
+  safe_alternatives?: { dish_id: string; name: string; restaurant_name: string; price: number }[];
+  security_events?: SecurityInterceptEvent[];
+}
+
+export function fetchBreakItScenarios(): Promise<BreakItScenario[]> {
+  return apiJson<BreakItScenario[]>("/api/break-it/scenarios");
+}
+
+export function runBreakItScenario(id: string): Promise<BreakItResult> {
+  return apiJson<BreakItResult>(`/api/break-it/run/${id}`, { method: "POST" });
+}
+
+export interface ContextSuggestions {
+  city: string;
+  banner: string;
+  meal: { slot: string; label: string; ist_time: string; late_night: boolean };
+  weather: { temperature_c: number | null; condition: string; is_rainy: boolean } | null;
+  suggestions: string[];
+}
+
+export function fetchContextSuggestions(city: string): Promise<ContextSuggestions> {
+  return apiJson<ContextSuggestions>(
+    `/api/context/suggestions?city=${encodeURIComponent(city)}`,
+  );
+}
+
+export interface GroupMember {
+  id: string;
+  display_name: string;
+  diet: DietType;
+  allergens: string[];
+  amount_due: number;
+}
+
+export interface GroupItem {
+  id: string;
+  member_id: string;
+  member_name: string;
+  dish_id: string;
+  dish_name: string;
+  unit_price: number;
+  quantity: number;
+  line_total: number;
+  veg_type: "veg" | "egg" | "nonveg";
+  jain_friendly: boolean;
+}
+
+export interface GroupSnapshot {
+  id: string;
+  code: string;
+  status: string;
+  restaurant_id: string | null;
+  restaurant_name: string | null;
+  members: GroupMember[];
+  items: GroupItem[];
+  grand_total: number;
+}
+
+export function createGroup(token: string, restaurantId?: string): Promise<GroupSnapshot> {
+  return apiJson<GroupSnapshot>(
+    "/api/groups",
+    {
+      method: "POST",
+      body: JSON.stringify(restaurantId ? { restaurant_id: restaurantId } : {}),
+    },
+    token,
+  );
+}
+
+export function fetchGroup(code: string): Promise<GroupSnapshot> {
+  return apiJson<GroupSnapshot>(`/api/groups/${encodeURIComponent(code)}`);
+}
+
+export function joinGroup(
+  code: string,
+  payload: { display_name: string; diet: DietType; allergens: string[] },
+): Promise<GroupSnapshot> {
+  return apiJson<GroupSnapshot>(`/api/groups/${encodeURIComponent(code)}/join`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function addGroupItem(
+  code: string,
+  payload: { member_id: string; dish_id: string; quantity: number },
+): Promise<GroupSnapshot> {
+  return apiJson<GroupSnapshot>(`/api/groups/${encodeURIComponent(code)}/items`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export interface EvalRunReport {
+  tag: string;
+  generated_at: string;
+  base_url: string;
+  metrics: {
+    total_intents: number;
+    task_success_count: number;
+    task_success_pct: number;
+    total_constraint_violations: number;
+    avg_tool_calls: number;
+    avg_latency_ms: number;
+    total_input_tokens: number;
+    total_output_tokens: number;
+    total_estimated_cost_usd: number;
+  };
+  results: {
+    id: number;
+    text: string;
+    task_success: boolean;
+    constraint_violations: number;
+    tool_calls: number;
+    latency_ms: number;
+    provider: string | null;
+    assertions: { name: string; passed: boolean; detail: string }[];
+  }[];
+}
+
+export function fetchEvalResults(): Promise<EvalRunReport[]> {
+  return apiJson<EvalRunReport[]>("/api/evals/results");
+}
