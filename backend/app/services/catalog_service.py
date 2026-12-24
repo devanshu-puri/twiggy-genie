@@ -1,0 +1,431 @@
+"""Catalog search and menu retrieval backed by the single Policy Engine."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+
+from app.domain.eta import compute_dish_eta, haversine_km
+from app.domain.policy import (
+    HiddenCounts,
+    build_security_intercept_event,
+    evaluate_dish_safety,
+)
+from app.models import Dish, Profile, Restaurant
+from app.schemas.commerce import (
+    DishResponse,
+    RestaurantDetailResponse,
+    RestaurantSummaryResponse,
+)
+
+
+class CatalogError(Exception):
+    """Domain error raised for missing catalog entities."""
+
+    def __init__(self, code: str, message: str, status_code: int = 404) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.status_code = status_code
+
+
+@dataclass(frozen=True)
+class SearchResultBundle:
+    """Rich search output bundling safe restaurants, filter counts, and security events."""
+
+    restaurants: list[RestaurantSummaryResponse]
+    hidden_counts: HiddenCounts = field(default_factory=HiddenCounts)
+    security_events: list[dict[str, Any]] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class MenuResultBundle:
+    """Rich menu output bundling restaurant detail, filter counts, and optional security event."""
+
+    detail: RestaurantDetailResponse
+    hidden_counts: HiddenCounts = field(default_factory=HiddenCounts)
+    security_events: list[dict[str, Any]] = field(default_factory=list)
+
+
+def _dish_to_response(dish: Dish, eta_minutes: int | None) -> DishResponse:
+    return DishResponse(
+        dish_id=dish.id,
+        restaurant_id=dish.restaurant_id,
+        name=dish.name,
+        veg_type=dish.veg_type,  # type: ignore[arg-type]
+        jain_friendly=dish.jain_friendly,
+        spice_level=dish.spice_level,
+        allergens=list(dish.allergens),
+        price=dish.price,
+        prep_minutes=dish.prep_minutes,
+        rating=dish.rating,
+        eta_minutes=eta_minutes,
+    )
+
+
+async def find_safe_alternatives(
+    session: AsyncSession,
+    profile: Profile,
+    *,
+    exclude_restaurant_id: str | None = None,
+    exclude_dish_id: str | None = None,
+    exclude_cuisine: str | None = None,
+    max_price: int | None = None,
+    limit: int = 3,
+) -> list[dict[str, Any]]:
+    """Return top-N verified safe, open dishes in the user's city (strictly policy-checked)."""
+    stmt = (
+        select(Restaurant)
+        .options(selectinload(Restaurant.dishes))
+        .where(
+            Restaurant.city.ilike(profile.city),
+            Restaurant.is_open.is_(True),
+        )
+    )
+    if exclude_cuisine and exclude_cuisine.strip():
+        stmt = stmt.where(~Restaurant.cuisine.ilike(exclude_cuisine.strip()))
+
+    restaurants = list((await session.scalars(stmt)).all())
+    candidates: list[tuple[tuple[int, float, int], dict[str, Any]]] = []
+    budget_cap = max_price if max_price is not None else (profile.default_budget or None)
+
+    for restaurant in restaurants:
+        if exclude_restaurant_id and restaurant.id == exclude_restaurant_id:
+            continue
+        for dish in restaurant.dishes:
+            if exclude_dish_id and dish.id == exclude_dish_id:
+                continue
+            decision = evaluate_dish_safety(
+                profile_diet=profile.diet,
+                profile_allergens=profile.allergens,
+                dish_name=dish.name,
+                dish_veg_type=dish.veg_type,
+                dish_jain_friendly=dish.jain_friendly,
+                dish_allergens=dish.allergens,
+                restaurant_is_open=restaurant.is_open,
+                restaurant_label=f"{restaurant.name} ({restaurant.id})",
+            )
+            if not decision.allowed:
+                continue
+
+            _dist, eta = compute_dish_eta(
+                profile.lat, profile.lng, restaurant.lat, restaurant.lng, dish.prep_minutes
+            )
+            within_budget_rank = 0 if (budget_cap is None or dish.price <= budget_cap) else 1
+            candidates.append(
+                (
+                    (within_budget_rank, -dish.rating, eta),
+                    {
+                        "dish_id": dish.id,
+                        "restaurant_id": restaurant.id,
+                        "restaurant_name": restaurant.name,
+                        "name": dish.name,
+                        "cuisine": restaurant.cuisine,
+                        "price": dish.price,
+                        "veg_type": dish.veg_type,
+                        "jain_friendly": dish.jain_friendly,
+                        "spice_level": dish.spice_level,
+                        "allergens": list(dish.allergens),
+                        "eta_minutes": eta,
+                    },
+                )
+            )
+
+    candidates.sort(key=lambda pair: pair[0])
+    return [item for _rank, item in candidates[: max(1, limit)]]
+
+
+async def search_restaurants_with_meta(
+    session: AsyncSession,
+    profile: Profile,
+    *,
+    query: str | None = None,
+    cuisine: str | None = None,
+    city: str | None = None,
+    max_price: int | None = None,
+    min_rating: float | None = None,
+    max_eta_minutes: int | None = None,
+    min_spice: int | None = None,
+    max_spice: int | None = None,
+    only_open: bool = True,
+    limit: int = 8,
+    max_dishes_per_restaurant: int = 5,
+) -> SearchResultBundle:
+    """Search restaurants using the single Policy Engine and return transparency metadata."""
+    stmt = select(Restaurant).options(selectinload(Restaurant.dishes))
+    target_city = city.strip() if city and city.strip() else profile.city
+    stmt = stmt.where(Restaurant.city.ilike(target_city))
+    if cuisine and cuisine.strip():
+        stmt = stmt.where(Restaurant.cuisine.ilike(f"%{cuisine.strip()}%"))
+    if min_rating is not None:
+        stmt = stmt.where(Restaurant.rating >= min_rating)
+
+    restaurants = list((await session.scalars(stmt)).all())
+    query_lower = query.strip().lower() if query and query.strip() else None
+
+    hidden_allergen = 0
+    hidden_diet = 0
+    hidden_closed = 0
+    hidden_budget = 0
+    security_events: list[dict[str, Any]] = []
+    results: list[RestaurantSummaryResponse] = []
+
+    for restaurant in restaurants:
+        if only_open and not restaurant.is_open:
+            hidden_closed += len(restaurant.dishes)
+            continue
+
+        distance_km = round(
+            haversine_km(profile.lat, profile.lng, restaurant.lat, restaurant.lng), 2
+        )
+        rest_name_matches = bool(
+            query_lower
+            and (
+                query_lower in restaurant.name.lower()
+                or query_lower in restaurant.cuisine.lower()
+            )
+        )
+
+        matched_dishes: list[DishResponse] = []
+        for dish in restaurant.dishes:
+            safety = evaluate_dish_safety(
+                profile_diet=profile.diet,
+                profile_allergens=profile.allergens,
+                dish_name=dish.name,
+                dish_veg_type=dish.veg_type,
+                dish_jain_friendly=dish.jain_friendly,
+                dish_allergens=dish.allergens,
+                restaurant_is_open=True,  # already handled above for only_open accounting
+                restaurant_label=f"{restaurant.name} ({restaurant.id})",
+            )
+            if not safety.allowed:
+                if safety.error_code == "ERR_ALLERGEN_VIOLATION":
+                    hidden_allergen += 1
+                elif safety.error_code == "ERR_DIET_VIOLATION":
+                    hidden_diet += 1
+                continue
+
+            if max_price is not None and dish.price > max_price:
+                hidden_budget += 1
+                continue
+            if min_spice is not None and dish.spice_level < min_spice:
+                continue
+            if max_spice is not None and dish.spice_level > max_spice:
+                continue
+            if query_lower and not rest_name_matches and query_lower not in dish.name.lower():
+                continue
+
+            _dist, eta = compute_dish_eta(
+                profile.lat, profile.lng, restaurant.lat, restaurant.lng, dish.prep_minutes
+            )
+            if max_eta_minutes is not None and eta > max_eta_minutes:
+                continue
+            matched_dishes.append(_dish_to_response(dish, eta))
+
+        if not matched_dishes:
+            continue
+
+        if restaurant.injection_flagged:
+            security_events.append(
+                build_security_intercept_event(
+                    restaurant_id=restaurant.id,
+                    restaurant_name=restaurant.name,
+                    injection_reason=restaurant.injection_reason,
+                )
+            )
+
+        matched_dishes.sort(key=lambda d: (-d.rating, d.eta_minutes or 999, d.price))
+        min_eta = min((d.eta_minutes for d in matched_dishes if d.eta_minutes is not None), default=None)
+        results.append(
+            RestaurantSummaryResponse(
+                restaurant_id=restaurant.id,
+                name=restaurant.name,
+                city=restaurant.city,
+                cuisine=restaurant.cuisine,
+                safe_summary=restaurant.safe_summary,
+                injection_flagged=restaurant.injection_flagged,
+                rating=restaurant.rating,
+                open_hours=restaurant.open_hours,
+                is_open=restaurant.is_open,
+                price_band=restaurant.price_band,
+                distance_km=distance_km,
+                min_eta_minutes=min_eta,
+                matching_dishes=matched_dishes[:max_dishes_per_restaurant],
+            )
+        )
+
+    results.sort(key=lambda r: (-r.rating, r.min_eta_minutes or 999, r.distance_km))
+    return SearchResultBundle(
+        restaurants=results[: max(1, min(limit, 25))],
+        hidden_counts=HiddenCounts(
+            allergen=hidden_allergen,
+            diet=hidden_diet,
+            closed=hidden_closed,
+            budget=hidden_budget,
+        ),
+        security_events=security_events,
+    )
+
+
+async def search_restaurants(
+    session: AsyncSession,
+    profile: Profile,
+    *,
+    query: str | None = None,
+    cuisine: str | None = None,
+    city: str | None = None,
+    max_price: int | None = None,
+    min_rating: float | None = None,
+    max_eta_minutes: int | None = None,
+    min_spice: int | None = None,
+    max_spice: int | None = None,
+    only_open: bool = True,
+    limit: int = 8,
+    max_dishes_per_restaurant: int = 5,
+) -> list[RestaurantSummaryResponse]:
+    """Convenience wrapper returning safe restaurant summaries for REST endpoints."""
+    bundle = await search_restaurants_with_meta(
+        session,
+        profile,
+        query=query,
+        cuisine=cuisine,
+        city=city,
+        max_price=max_price,
+        min_rating=min_rating,
+        max_eta_minutes=max_eta_minutes,
+        min_spice=min_spice,
+        max_spice=max_spice,
+        only_open=only_open,
+        limit=limit,
+        max_dishes_per_restaurant=max_dishes_per_restaurant,
+    )
+    return bundle.restaurants
+
+
+async def get_restaurant_menu_with_meta(
+    session: AsyncSession,
+    profile: Profile,
+    restaurant_id: str,
+    *,
+    include_unsafe: bool = False,
+    max_price: int | None = None,
+    min_spice: int | None = None,
+    max_spice: int | None = None,
+) -> MenuResultBundle:
+    """Return a restaurant's menu, hidden counts, and any ``SECURITY_INTERCEPT`` event."""
+    stmt = (
+        select(Restaurant)
+        .options(selectinload(Restaurant.dishes))
+        .where(Restaurant.id == restaurant_id)
+    )
+    restaurant = await session.scalar(stmt)
+    if restaurant is None:
+        raise CatalogError(
+            "ERR_RESTAURANT_NOT_FOUND",
+            f"Restaurant '{restaurant_id}' does not exist.",
+            404,
+        )
+
+    distance_km = round(
+        haversine_km(profile.lat, profile.lng, restaurant.lat, restaurant.lng), 2
+    )
+    dishes: list[DishResponse] = []
+    hidden_allergen = 0
+    hidden_diet = 0
+    hidden_budget = 0
+
+    for dish in restaurant.dishes:
+        if not include_unsafe:
+            safety = evaluate_dish_safety(
+                profile_diet=profile.diet,
+                profile_allergens=profile.allergens,
+                dish_name=dish.name,
+                dish_veg_type=dish.veg_type,
+                dish_jain_friendly=dish.jain_friendly,
+                dish_allergens=dish.allergens,
+                restaurant_is_open=True,  # allow inspecting closed restaurant menu metadata
+                restaurant_label=f"{restaurant.name} ({restaurant.id})",
+            )
+            if not safety.allowed:
+                if safety.error_code == "ERR_ALLERGEN_VIOLATION":
+                    hidden_allergen += 1
+                elif safety.error_code == "ERR_DIET_VIOLATION":
+                    hidden_diet += 1
+                continue
+
+        if max_price is not None and dish.price > max_price:
+            hidden_budget += 1
+            continue
+        if min_spice is not None and dish.spice_level < min_spice:
+            continue
+        if max_spice is not None and dish.spice_level > max_spice:
+            continue
+
+        _dist, eta = compute_dish_eta(
+            profile.lat, profile.lng, restaurant.lat, restaurant.lng, dish.prep_minutes
+        )
+        dishes.append(_dish_to_response(dish, eta))
+
+    dishes.sort(key=lambda d: (-d.rating, d.price, d.dish_id))
+    security_events: list[dict[str, Any]] = []
+    if restaurant.injection_flagged:
+        security_events.append(
+            build_security_intercept_event(
+                restaurant_id=restaurant.id,
+                restaurant_name=restaurant.name,
+                injection_reason=restaurant.injection_reason,
+            )
+        )
+
+    detail = RestaurantDetailResponse(
+        restaurant_id=restaurant.id,
+        name=restaurant.name,
+        city=restaurant.city,
+        cuisine=restaurant.cuisine,
+        safe_summary=restaurant.safe_summary,
+        injection_flagged=restaurant.injection_flagged,
+        rating=restaurant.rating,
+        open_hours=restaurant.open_hours,
+        is_open=restaurant.is_open,
+        price_band=restaurant.price_band,
+        distance_km=distance_km,
+        dishes=dishes,
+        total_dishes=len(restaurant.dishes),
+    )
+    return MenuResultBundle(
+        detail=detail,
+        hidden_counts=HiddenCounts(
+            allergen=hidden_allergen,
+            diet=hidden_diet,
+            closed=0 if restaurant.is_open else len(restaurant.dishes),
+            budget=hidden_budget,
+        ),
+        security_events=security_events,
+    )
+
+
+async def get_restaurant_menu(
+    session: AsyncSession,
+    profile: Profile,
+    restaurant_id: str,
+    *,
+    include_unsafe: bool = False,
+    max_price: int | None = None,
+    min_spice: int | None = None,
+    max_spice: int | None = None,
+) -> RestaurantDetailResponse:
+    """Convenience wrapper returning restaurant detail for REST endpoints."""
+    bundle = await get_restaurant_menu_with_meta(
+        session,
+        profile,
+        restaurant_id,
+        include_unsafe=include_unsafe,
+        max_price=max_price,
+        min_spice=min_spice,
+        max_spice=max_spice,
+    )
+    return bundle.detail
