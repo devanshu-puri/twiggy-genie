@@ -344,6 +344,7 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
 
       <div className="grid flex-1 grid-cols-1 gap-4 lg:grid-cols-[1fr_320px]">
         <ChatPanel
+          authToken={auth.token}
           messages={messages}
           streaming={streaming}
           pendingConfirmationId={pendingConfirmationId}

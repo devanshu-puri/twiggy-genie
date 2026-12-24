@@ -534,3 +534,20 @@ export interface EvalRunReport {
 export function fetchEvalResults(): Promise<EvalRunReport[]> {
   return apiJson<EvalRunReport[]>("/api/evals/results");
 }
+
+export async function synthesizeSpeech(token: string, text: string): Promise<Blob | null> {
+  try {
+    const response = await fetch(`${getApiBaseUrl()}/api/voice/tts`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ text: text.slice(0, 780) }),
+    });
+    if (!response.ok) return null;
+    return await response.blob();
+  } catch {
+    return null;
+  }
+}

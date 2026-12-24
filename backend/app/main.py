@@ -13,7 +13,7 @@ from fastapi.responses import JSONResponse
 from app.config import get_settings
 from app.database import check_db_health, dispose_engine
 from app.mcp.server import create_mcp_asgi_handler, create_mcp_server
-from app.routers import auth, break_it, chat, commerce, group
+from app.routers import auth, break_it, chat, commerce, group, voice
 from app.routers import eval as eval_router
 
 APP_VERSION = "0.1.0"
@@ -56,6 +56,7 @@ def create_app() -> FastAPI:
     application.include_router(chat.router)
     application.include_router(break_it.router)
     application.include_router(group.router)
+    application.include_router(voice.router)
     # Direct route registration prevents Starlette's 307 trailing-slash redirect on POST /mcp.
     application.add_route(
         "/mcp",

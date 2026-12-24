@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Mic, MicOff, Send, Sparkles, Square, Volume2, Wrench } from "lucide-react";
-import type { ToolTraceEntry, TrustReceiptPayload } from "../lib/api";
+import { synthesizeSpeech, type ToolTraceEntry, type TrustReceiptPayload } from "../lib/api";
 import TrustReceiptCard from "./TrustReceiptCard";
 
 export interface ChatBubble {
@@ -110,6 +110,7 @@ function stripForSpeech(text: string): string {
 }
 
 interface Props {
+  authToken?: string;
   messages: ChatBubble[];
   streaming: boolean;
   pendingConfirmationId: string | null;
@@ -129,6 +130,7 @@ const QUICK_CHIPS = [
 ];
 
 export default function ChatPanel({
+  authToken,
   messages,
   streaming,
   pendingConfirmationId,
@@ -144,15 +146,33 @@ export default function ChatPanel({
   const [speakingId, setSpeakingId] = useState<string | null>(null);
   const [voiceLang, setVoiceLang] = useState<"en-IN" | "hi-IN">("en-IN");
   const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const audioUrlRef = useRef<string | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const speechSupported = typeof window !== "undefined" && getSpeechRecognitionCtor() !== null;
   const ttsSupported = typeof window !== "undefined" && "speechSynthesis" in window;
 
+  const stopAllSpeech = () => {
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current = null;
+    }
+    if (audioUrlRef.current) {
+      URL.revokeObjectURL(audioUrlRef.current);
+      audioUrlRef.current = null;
+    }
+    if (ttsSupported) {
+      window.speechSynthesis.cancel();
+    }
+    setSpeakingId(null);
+  };
+
   useEffect(() => {
     return () => {
-      if (ttsSupported) window.speechSynthesis.cancel();
+      stopAllSpeech();
     };
-  }, [ttsSupported]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const toggleVoice = () => {
     if (listening && recognitionRef.current) {
@@ -177,14 +197,38 @@ export default function ChatPanel({
     rec.start();
   };
 
-  const toggleSpeak = (messageId: string, text: string) => {
-    if (!ttsSupported || !text) return;
+  const toggleSpeak = async (messageId: string, text: string) => {
+    if (!text) return;
     if (speakingId === messageId) {
-      window.speechSynthesis.cancel();
+      stopAllSpeech();
+      return;
+    }
+    stopAllSpeech();
+    setSpeakingId(messageId);
+
+    // Try ElevenLabs server-side proxy first; fall back seamlessly to browser Web Speech TTS.
+    if (authToken) {
+      const blob = await synthesizeSpeech(authToken, text);
+      if (blob) {
+        const url = URL.createObjectURL(blob);
+        audioUrlRef.current = url;
+        const audio = new Audio(url);
+        audioRef.current = audio;
+        audio.onended = () => stopAllSpeech();
+        audio.onerror = () => stopAllSpeech();
+        try {
+          await audio.play();
+          return;
+        } catch {
+          stopAllSpeech();
+        }
+      }
+    }
+
+    if (!ttsSupported) {
       setSpeakingId(null);
       return;
     }
-    window.speechSynthesis.cancel();
     const utterance = new SpeechSynthesisUtterance(stripForSpeech(text));
     utterance.lang = voiceLang;
     utterance.onend = () => setSpeakingId((prev) => (prev === messageId ? null : prev));
@@ -269,11 +313,11 @@ export default function ChatPanel({
                     <span className="text-[var(--text-muted)]">Thinking...</span>
                   ) : null}
 
-                  {msg.role === "assistant" && msg.content && ttsSupported ? (
+                  {msg.role === "assistant" && msg.content && (ttsSupported || authToken) ? (
                     <div className="mt-2 flex justify-end border-t border-white/8 pt-1.5">
                       <button
                         type="button"
-                        onClick={() => toggleSpeak(msg.id, msg.content)}
+                        onClick={() => void toggleSpeak(msg.id, msg.content)}
                         className={`inline-flex cursor-pointer items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium transition ${
                           isSpeaking
                             ? "border-red-400/50 bg-red-500/20 text-red-200 hover:bg-red-500/30"
