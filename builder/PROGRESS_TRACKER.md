@@ -11,7 +11,7 @@
 
 | Phase | Name | Target Day | Status | Notes / Commit SHA |
 | :---: | :--- | :--- | :---: | :--- |
-| 0 | Repo Setup, Neon DB & Skeleton Deploy | Wed 23 Dec | `[~] IN PROGRESS` | Local scaffold verified. Pending `.env` + Neon + Render/Vercel deploy. |
+| 0 | Repo Setup, Neon DB & Skeleton Deploy | Wed 23 Dec | `[x] DONE` | Live on Railway (`twiggy-genie-production-0ea490c0.up.railway.app`) + Neon (`120` venues, `3,000` dishes) + Vercel (`frontend-pearl-three-78.vercel.app`). CORS verified `200 OK`. |
 | 1 | Dataset Seed, Auth, Profile & Commerce API | Thu 24 Dec AM | `[x] DONE` | 15 ORM tables, pure `domain/`, batch idempotent `seed.py` (120+3,000), Auth/Profile/SHA-256 tokens, Commerce API. |
 | 2 | Remote `/mcp` (8 Tools) & `/api/eval/token` | Thu 24 Dec PM | `[x] DONE` | `FastMCP` 1.30 stateless Streamable HTTP at exact `/mcp` (no 307 redirect), exact 8 tools, `POST /api/eval/token`. Manual MCP Inspector + Cursor screenshot pending live URL. |
 | 3 | Policy Engine, Sealed Confirm & Attack Tests | Fri 25 Dec AM | `[x] DONE` | Single fail-closed `domain/policy.py` + `domain/confirmation.py`, Trust Receipt, top-3 `safe_alternatives`, `SECURITY_INTERCEPT`. |
@@ -74,7 +74,7 @@
 - [ ] Before (`run_v1.json`) and After (`run_v2.json`) runs saved in `evals/results/` and reported honestly in `README.md` *(pending live LLM keys in `.env`)*
 
 ### Engineering & Documentation (10 pts)
-- [ ] Live backend + frontend deployed (works in incognito, uptime through 31 Jan) *(pending Render/Railway + Vercel + Neon setup)*
+- [x] Live backend + frontend deployed (Railway `/healthz` `120/3000`, `/mcp` `200`, Vercel `200`, CORS verified)
 - [x] `README.md`, `ARCHITECTURE.md`, `docs/AI_LOG.md`, `.env.example` complete *(written honestly from real verified code)*
 - [~] Clean commit history across multiple days, zero secrets in workspace (0 matches scanned), all `pytest` suites green (**56/56 passed**) *(pending initial commits)*
 

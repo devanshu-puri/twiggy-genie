@@ -206,9 +206,7 @@
   - `npm --prefix frontend run build`: **Clean build (`3.11s`)**
   - Secret scan: **0 matches** (`.env` absent; `.gitignore` excludes `.env`, `.venv/`, `node_modules/`, `dist/`)
 - **Remaining Human Actions Before Submit (Sunday 27 Dec, 8:00 PM IST target):**
-  - Commit cleanly to public GitHub repo (`https://github.com/devanshu-puri/twiggy-genie`)
-  - Wire `.env` (`DATABASE_URL`, `JWT_SECRET`, `GEMINI_API_KEY`, `GROQ_API_KEY`) & run `python -m scripts.seed` against Neon Postgres
-  - Deploy backend (Render/Railway via `render.yaml`) + UptimeRobot ping to `/healthz`, and frontend (Vercel `rootDir: frontend`)
+  - Live URLs verified: Backend + `/mcp` = `https://twiggy-genie-production-0ea490c0.up.railway.app` · Frontend = `https://frontend-pearl-three-78.vercel.app`
   - Run live `evals/run_evals.py` (`run_v1` → diagnose & fix 1 real failure → `run_v2`) and paste honest metrics into `README.md`
   - Connect live `/mcp` in **MCP Inspector** & **Cursor** and save screenshots
-  - Replace `<YOUR-BACKEND>` / `<YOUR-VERCEL-APP>` placeholders in `README.md` and run incognito smoke test
+  - Run Incognito end-to-end smoke test and push final `README.md` / eval updates

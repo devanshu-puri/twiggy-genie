@@ -3,9 +3,9 @@
 > **The AI proposes, the code decides, the human approves.**  
 > Order food from **Claude Desktop, Cursor, MCP Inspector**, or **Genie** (Twiggy's streaming LangGraph web agent) backed by a fail-closed Python policy engine, AP2-inspired SHA-256 sealed confirmations, and a 40-intent deterministic evaluation harness.
 
-- **Live Web App (Vercel):** `https://<YOUR-VERCEL-APP>.vercel.app` *(pending cloud deploy)*
-- **Live Backend & Remote MCP:** `https://<YOUR-BACKEND>/mcp` *(pending cloud deploy)*
-- **Health Check:** `https://<YOUR-BACKEND>/healthz`
+- **Live Web App (Vercel):** https://frontend-pearl-three-78.vercel.app
+- **Live Backend & Remote MCP (Railway):** https://twiggy-genie-production-0ea490c0.up.railway.app/mcp
+- **Health Check:** https://twiggy-genie-production-0ea490c0.up.railway.app/healthz
 - **Architecture Deep Dive:** [ARCHITECTURE.md](./ARCHITECTURE.md)
 - **AI Usage Log:** [docs/AI_LOG.md](./docs/AI_LOG.md)
 - **Interview Walkthrough Guide:** [docs/interview_walkthrough_deep_dive_codebase_guide.md](./docs/interview_walkthrough_deep_dive_codebase_guide.md)
@@ -17,7 +17,7 @@
 `POST /api/eval/token` creates a fresh isolated user + profile anchored to the dataset city centroid, stores only the `SHA-256` hash of the generated token in `api_tokens.token_hash`, and returns a raw `twg_...` Bearer token:
 
 ```bash
-curl -X POST https://<YOUR-BACKEND>/api/eval/token \
+curl -X POST https://twiggy-genie-production-0ea490c0.up.railway.app/api/eval/token \
   -H "Content-Type: application/json" \
   -d '{"diet": "veg", "allergens": ["peanut"], "city": "Bengaluru", "budget": 300}'
 # Returns: {"token": "twg_..."}
@@ -35,7 +35,7 @@ Supported cities: `Bengaluru`, `Chennai`, `Delhi`, `Hyderabad`, `Mumbai`, `Pune`
   "mcpServers": {
     "twiggy-genie": {
       "type": "http",
-      "url": "https://<YOUR-BACKEND>/mcp",
+      "url": "https://twiggy-genie-production-0ea490c0.up.railway.app/mcp",
       "headers": {
         "Authorization": "Bearer <YOUR_TOKEN_FROM_EVAL_ENDPOINT>"
       }
@@ -48,7 +48,7 @@ Or inspect interactively:
 
 ```bash
 npx @modelcontextprotocol/inspector
-# Transport: Streamable HTTP | URL: https://<YOUR-BACKEND>/mcp | Header: Authorization: Bearer <TOKEN>
+# Transport: Streamable HTTP | URL: https://twiggy-genie-production-0ea490c0.up.railway.app/mcp | Header: Authorization: Bearer <TOKEN>
 ```
 
 ---

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
+import os
 from collections.abc import AsyncIterator
 from typing import Any, Literal
 
@@ -23,8 +25,31 @@ from app.routers.auth import get_current_user
 from app.services.order_service import OrderError, get_user_order, list_user_orders
 
 router = APIRouter(prefix="/api", tags=["agent"])
+logger = logging.getLogger(__name__)
 _bearer_scheme = HTTPBearer(auto_error=False)
 _rate_limiter = SlidingWindowRateLimiter(max_requests=40, window_seconds=60)
+
+
+def _resolve_self_mcp_url(request: Request) -> str:
+    """Resolve the real HTTP /mcp endpoint URL inside this container or test server.
+
+    Behind TLS-terminating proxies (Railway/Render), ``request.base_url`` can report ``http://``
+    for the public hostname, causing loopback redirects/errors in ``streamable_http_client``.
+    Connecting to ``127.0.0.1:$PORT/mcp`` traverses the exact same HTTP ``/mcp`` stack with zero
+    proxy round-trip.
+    """
+    env_port = os.environ.get("PORT", "").strip()
+    if env_port.isdigit():
+        return f"http://127.0.0.1:{env_port}/mcp"
+    return f"{str(request.base_url).rstrip('/')}/mcp"
+
+
+def _format_agent_error(exc: BaseException) -> str:
+    """Unwrap ExceptionGroup/TaskGroup errors safely without leaking credentials."""
+    if isinstance(exc, BaseExceptionGroup) and exc.exceptions:
+        inner = ", ".join(type(sub).__name__ for sub in exc.exceptions)
+        return f"Agent error ({type(exc).__name__}: {inner})."
+    return f"Agent error ({type(exc).__name__})."
 
 
 def get_llm_router() -> LLMRouter:
@@ -179,7 +204,7 @@ async def chat_stream(
 
     assert credentials is not None
     raw_bearer = credentials.credentials
-    mcp_url = f"{str(request.base_url).rstrip('/')}/mcp"
+    mcp_url = _resolve_self_mcp_url(request)
     chat_session = await _get_or_create_chat_session(
         db, current_user.id, payload.session_id, payload.message
     )
@@ -256,9 +281,10 @@ async def chat_stream(
                         },
                     )
                 )
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
+                logger.exception("Genie chat turn failed")
                 await queue.put(
-                    ("error", {"code": "ERR_AGENT_FAILED", "message": f"Agent error ({type(exc).__name__})."})
+                    ("error", {"code": "ERR_AGENT_FAILED", "message": _format_agent_error(exc)})
                 )
             finally:
                 await queue.put(None)
@@ -308,7 +334,7 @@ async def confirm_pending_order(
             detail={"code": "ERR_SESSION_NOT_FOUND", "message": "Chat session not found."},
         )
 
-    mcp_url = f"{str(request.base_url).rstrip('/')}/mcp"
+    mcp_url = _resolve_self_mcp_url(request)
     mcp_client = TwiggyMCPClient(mcp_url=mcp_url, bearer_token=credentials.credentials)
     result = await run_genie_turn(
         user_message="",
