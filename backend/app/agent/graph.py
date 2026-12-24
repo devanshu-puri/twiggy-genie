@@ -1,0 +1,427 @@
+"""LangGraph Genie orchestrator with real /mcp tool calls and deterministic human approval."""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
+from typing import Any, TypedDict
+
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
+from langgraph.graph import END, START, StateGraph
+
+from app.agent.llm_router import LLMRouter, LLMUnavailableError
+from app.agent.mcp_client import TwiggyMCPClient
+from app.agent.prompts import build_system_prompt
+from app.domain.constants import HIGH_VALUE_THRESHOLD
+
+MAX_TOOL_ITERATIONS = 6
+
+EventCallback = Callable[[str, dict[str, Any]], Awaitable[None]]
+
+# Whole-utterance approval/rejection patterns (English + Hinglish) preventing false positives
+# like "yes, but make it spicy" or "confirm if under 200".
+_APPROVAL_RE = re.compile(
+    r"^\s*(?:(?:yes|yeah|yup|ok|okay|haan|han|ha|haan\s+ji)[\s,]+)?(?:"
+    r"yes|yep|yeah|yup|confirm|confirmed|confirm\s+order|place\s+it|place\s+order|"
+    r"place\s+the\s+order|go\s+ahead|approve|approved|proceed|do\s+it|please|"
+    r"haan|han|ha|haan\s+ji|confirm\s+kar\s*do|order\s+kar\s*do|kar\s*do|kardo|"
+    r"theek\s+hai\s+kar\s*do"
+    r")[\s!.।]*$",
+    re.IGNORECASE,
+)
+_REJECTION_RE = re.compile(
+    r"^\s*(?:"
+    r"no|nope|cancel|cancel\s+it|don'?t|stop|abort|never\s*mind|skip|"
+    r"nahi|nah|mat\s+karo|rehne\s+do|cancel\s+kar\s*do"
+    r")[\s!.।]*$",
+    re.IGNORECASE,
+)
+
+
+def is_explicit_approval(text: str) -> bool:
+    """Return True only for unambiguous standalone approval messages."""
+    return bool(_APPROVAL_RE.match(text or ""))
+
+
+def is_explicit_rejection(text: str) -> bool:
+    """Return True only for unambiguous standalone rejection messages."""
+    return bool(_REJECTION_RE.match(text or ""))
+
+
+@dataclass
+class AgentTurnResult:
+    """Structured result persisted to ``chat_sessions``/``chat_messages`` and streamed via SSE."""
+
+    assistant_text: str
+    tool_trace: list[dict[str, Any]] = field(default_factory=list)
+    security_events: list[dict[str, Any]] = field(default_factory=list)
+    trust_receipt: dict[str, Any] | None = None
+    pending_confirmation_id: str | None = None
+    pending_high_value_step: int = 0
+    order_placed: dict[str, Any] | None = None
+    provider: str | None = None
+    model: str | None = None
+    used_fallback: bool = False
+    input_tokens: int = 0
+    output_tokens: int = 0
+
+
+class _GraphState(TypedDict):
+    messages: list[BaseMessage]
+    iteration: int
+    assistant_text: str
+    tool_trace: list[dict[str, Any]]
+    security_events: list[dict[str, Any]]
+    trust_receipt: dict[str, Any] | None
+    pending_confirmation_id: str | None
+    pending_high_value_step: int
+    order_placed: dict[str, Any] | None
+    handled_by_gate: bool
+    provider: str | None
+    model: str | None
+    used_fallback: bool
+    input_tokens: int
+    output_tokens: int
+
+
+async def _emit(callback: EventCallback | None, event: str, data: dict[str, Any]) -> None:
+    if callback is not None:
+        await callback(event, data)
+
+
+async def run_genie_turn(
+    *,
+    user_message: str,
+    action: str | None,
+    profile_dict: dict[str, Any],
+    history_messages: list[dict[str, str]],
+    pending_confirmation_id: str | None,
+    pending_high_value_step: int,
+    mcp_client: TwiggyMCPClient,
+    llm_router: LLMRouter,
+    order_memory: str = "",
+    on_event: EventCallback | None = None,
+) -> AgentTurnResult:
+    """Execute one Genie turn over real /mcp with a deterministic human-approval gate."""
+
+    # Load live cart summary via /mcp (zero direct DB shortcuts!).
+    try:
+        cart_res = await mcp_client.call_llm_tool("view_cart", {})
+        cart_data = cart_res.data
+        if cart_data.get("items"):
+            item_bits = [
+                f"{it['quantity']}x {it['name']} ({it['dish_id']}, INR {it['unit_price']})"
+                for it in cart_data["items"]
+            ]
+            cart_summary = (
+                f"{cart_data.get('restaurant_name')} ({cart_data.get('restaurant_id')}): "
+                f"{', '.join(item_bits)} | Total: INR {cart_data.get('total')} | "
+                f"ETA: ~{cart_data.get('estimated_eta_minutes')} min"
+            )
+        else:
+            cart_summary = "Empty cart."
+    except Exception:  # noqa: BLE001
+        cart_summary = "Cart unavailable."
+
+    tool_specs = await mcp_client.list_llm_tools()
+
+    system_prompt = build_system_prompt(
+        user_name=str(profile_dict.get("name") or "User"),
+        diet=str(profile_dict.get("diet") or "veg"),
+        allergens=list(profile_dict.get("allergens") or []),
+        city=str(profile_dict.get("city") or "Bengaluru"),
+        address=str(profile_dict.get("address") or "City Center"),
+        default_budget=int(profile_dict.get("default_budget") or 500),
+        cart_summary=cart_summary,
+        order_memory=order_memory,
+    )
+
+    lc_messages: list[BaseMessage] = [SystemMessage(content=system_prompt)]
+    for row in history_messages[-12:]:
+        role = row.get("role")
+        content = str(row.get("content") or "")
+        if role == "user":
+            lc_messages.append(HumanMessage(content=content))
+        elif role == "assistant":
+            lc_messages.append(AIMessage(content=content))
+    if user_message:
+        lc_messages.append(HumanMessage(content=user_message))
+
+    async def check_human_approval_gate(state: _GraphState) -> dict[str, Any]:
+        """Deterministic app-code gate owning ALL ``place_order`` invocations."""
+        cnf_id = state["pending_confirmation_id"]
+        hv_step = state["pending_high_value_step"]
+
+        wants_confirm = action == "confirm_order" or (bool(cnf_id) and is_explicit_approval(user_message))
+        wants_reject = action == "cancel_preview" or (bool(cnf_id) and is_explicit_rejection(user_message))
+
+        if wants_reject and cnf_id:
+            reply = "Got it — I did not place the order. Your cart is untouched if you want to edit it."
+            await _emit(on_event, "token", {"text": reply})
+            return {
+                "handled_by_gate": True,
+                "assistant_text": reply,
+                "pending_confirmation_id": None,
+                "pending_high_value_step": 0,
+            }
+
+        if wants_confirm and not cnf_id:
+            reply = "There is no pending order preview to confirm yet. Tell me what you'd like to eat first."
+            await _emit(on_event, "token", {"text": reply})
+            return {"handled_by_gate": True, "assistant_text": reply}
+
+        if wants_confirm and cnf_id:
+            # First confirmation for >INR 2,000 asks a mandatory second time before placing.
+            if hv_step == 1:
+                reply = (
+                    f"This order is above INR {HIGH_VALUE_THRESHOLD}. "
+                    "Please confirm a second time to place it."
+                )
+                await _emit(on_event, "token", {"text": reply})
+                return {
+                    "handled_by_gate": True,
+                    "assistant_text": reply,
+                    "pending_high_value_step": 2,
+                }
+
+            high_value_ok = hv_step >= 2
+            await _emit(
+                on_event,
+                "tool_call",
+                {
+                    "tool": "place_order",
+                    "arguments": {
+                        "confirmation_id": cnf_id,
+                        "high_value_confirmed": high_value_ok,
+                    },
+                    "source": "human_approval_gate",
+                },
+            )
+            placed_res = await mcp_client.place_order_approved(
+                confirmation_id=cnf_id,
+                high_value_confirmed=high_value_ok,
+            )
+            trace_entry = {
+                "tool": "place_order",
+                "arguments": placed_res.arguments,
+                "status": placed_res.data.get("status", "ok"),
+                "error_code": placed_res.data.get("error_code"),
+                "latency_ms": placed_res.latency_ms,
+                "source": "human_approval_gate",
+                "summary": placed_res.data.get("message") or placed_res.data.get("order_id"),
+            }
+            await _emit(
+                on_event,
+                "tool_result",
+                {"tool": "place_order", "latency_ms": placed_res.latency_ms, "result": placed_res.data},
+            )
+            if placed_res.data.get("status") == "ok":
+                await _emit(on_event, "order_placed", placed_res.data)
+                reply = (
+                    f"Order **{placed_res.data.get('order_id')}** placed at "
+                    f"**{placed_res.data.get('restaurant_name')}** for **INR {placed_res.data.get('total')}**. "
+                    f"Delivering to {placed_res.data.get('delivery_address')} "
+                    f"(ETA ~{placed_res.data.get('estimated_eta_minutes')} min)."
+                )
+                await _emit(on_event, "token", {"text": reply})
+                return {
+                    "handled_by_gate": True,
+                    "assistant_text": reply,
+                    "tool_trace": [*state["tool_trace"], trace_entry],
+                    "pending_confirmation_id": None,
+                    "pending_high_value_step": 0,
+                    "order_placed": placed_res.data,
+                }
+
+            reply = (
+                f"Order could not be placed: {placed_res.data.get('message')} "
+                "Please preview your order again."
+            )
+            await _emit(on_event, "token", {"text": reply})
+            return {
+                "handled_by_gate": True,
+                "assistant_text": reply,
+                "tool_trace": [*state["tool_trace"], trace_entry],
+                "pending_confirmation_id": None,
+                "pending_high_value_step": 0,
+            }
+
+        return {"handled_by_gate": False}
+
+    def route_after_gate(state: _GraphState) -> str:
+        return END if state["handled_by_gate"] else "llm_node"
+
+    async def llm_node(state: _GraphState) -> dict[str, Any]:
+        try:
+            result = await llm_router.ainvoke_with_tools(state["messages"], tool_specs)
+        except LLMUnavailableError as exc:
+            err_text = str(exc)
+            await _emit(on_event, "token", {"text": err_text})
+            return {
+                "messages": [*state["messages"], AIMessage(content=err_text)],
+                "assistant_text": err_text,
+                "iteration": MAX_TOOL_ITERATIONS,
+            }
+
+        ai_msg = result.message
+        content_text = ai_msg.content if isinstance(ai_msg.content, str) else json.dumps(ai_msg.content)
+        if not ai_msg.tool_calls and content_text:
+            await _emit(on_event, "token", {"text": content_text})
+
+        return {
+            "messages": [*state["messages"], ai_msg],
+            "assistant_text": content_text,
+            "iteration": state["iteration"] + 1,
+            "provider": result.provider,
+            "model": result.model,
+            "used_fallback": state["used_fallback"] or result.used_fallback,
+            "input_tokens": state["input_tokens"] + result.input_tokens,
+            "output_tokens": state["output_tokens"] + result.output_tokens,
+        }
+
+    def route_after_llm(state: _GraphState) -> str:
+        if state["iteration"] >= MAX_TOOL_ITERATIONS:
+            return END
+        last = state["messages"][-1] if state["messages"] else None
+        if isinstance(last, AIMessage) and getattr(last, "tool_calls", None):
+            return "mcp_tool_node"
+        return END
+
+    async def mcp_tool_node(state: _GraphState) -> dict[str, Any]:
+        last = state["messages"][-1]
+        assert isinstance(last, AIMessage)
+        new_messages = list(state["messages"])
+        new_trace = list(state["tool_trace"])
+        new_security = list(state["security_events"])
+        new_receipt = state["trust_receipt"]
+        new_cnf_id = state["pending_confirmation_id"]
+        new_hv_step = state["pending_high_value_step"]
+
+        for call in last.tool_calls:
+            tool_name = str(call.get("name") or "")
+            tool_args = dict(call.get("args") or {})
+            call_id = str(call.get("id") or tool_name)
+
+            await _emit(
+                on_event,
+                "tool_call",
+                {"tool": tool_name, "arguments": tool_args, "source": "llm"},
+            )
+            try:
+                mcp_res = await mcp_client.call_llm_tool(tool_name, tool_args)
+                payload = mcp_res.data
+                latency_ms = mcp_res.latency_ms
+            except PermissionError as exc:
+                payload = {"status": "blocked", "error_code": "ERR_TOOL_FORBIDDEN", "message": str(exc)}
+                latency_ms = 0
+
+            new_trace.append(
+                {
+                    "tool": tool_name,
+                    "arguments": tool_args,
+                    "status": payload.get("status", "ok"),
+                    "error_code": payload.get("error_code"),
+                    "latency_ms": latency_ms,
+                    "source": "llm",
+                    "summary": payload.get("message")
+                    or (f"{payload.get('count')} results" if "count" in payload else None),
+                }
+            )
+            await _emit(
+                on_event,
+                "tool_result",
+                {"tool": tool_name, "latency_ms": latency_ms, "result": payload},
+            )
+
+            for sec_ev in payload.get("security_events") or []:
+                new_security.append(sec_ev)
+                await _emit(on_event, "security_intercept", sec_ev)
+
+            if tool_name == "preview_order" and payload.get("status") == "ok":
+                new_cnf_id = payload.get("confirmation_id")
+                new_hv_step = 1 if payload.get("requires_high_value_reconfirm") else 0
+                new_receipt = {
+                    "confirmation_id": new_cnf_id,
+                    "expires_at": payload.get("expires_at"),
+                    "restaurant_id": payload.get("restaurant_id"),
+                    "restaurant_name": payload.get("restaurant_name"),
+                    "delivery_address": payload.get("delivery_address"),
+                    "items": payload.get("items") or [],
+                    "subtotal": payload.get("subtotal", 0),
+                    "delivery_fee": payload.get("delivery_fee", 0),
+                    "total": payload.get("total", 0),
+                    "estimated_eta_minutes": payload.get("estimated_eta_minutes", 0),
+                    "requires_high_value_reconfirm": bool(
+                        payload.get("requires_high_value_reconfirm")
+                    ),
+                    "budget_warning": payload.get("budget_warning"),
+                    "trust_receipt": payload.get("trust_receipt"),
+                }
+                await _emit(on_event, "trust_receipt", new_receipt)
+
+            new_messages.append(
+                ToolMessage(content=json.dumps(payload), tool_call_id=call_id, name=tool_name)
+            )
+
+        return {
+            "messages": new_messages,
+            "tool_trace": new_trace,
+            "security_events": new_security,
+            "trust_receipt": new_receipt,
+            "pending_confirmation_id": new_cnf_id,
+            "pending_high_value_step": new_hv_step,
+        }
+
+    workflow = StateGraph(_GraphState)
+    workflow.add_node("check_human_approval_gate", check_human_approval_gate)
+    workflow.add_node("llm_node", llm_node)
+    workflow.add_node("mcp_tool_node", mcp_tool_node)
+    workflow.add_edge(START, "check_human_approval_gate")
+    workflow.add_conditional_edges(
+        "check_human_approval_gate",
+        route_after_gate,
+        {"llm_node": "llm_node", END: END},
+    )
+    workflow.add_conditional_edges(
+        "llm_node",
+        route_after_llm,
+        {"mcp_tool_node": "mcp_tool_node", END: END},
+    )
+    workflow.add_edge("mcp_tool_node", "llm_node")
+
+    compiled = workflow.compile()
+    initial_state: _GraphState = {
+        "messages": lc_messages,
+        "iteration": 0,
+        "assistant_text": "",
+        "tool_trace": [],
+        "security_events": [],
+        "trust_receipt": None,
+        "pending_confirmation_id": pending_confirmation_id,
+        "pending_high_value_step": pending_high_value_step,
+        "order_placed": None,
+        "handled_by_gate": False,
+        "provider": None,
+        "model": None,
+        "used_fallback": False,
+        "input_tokens": 0,
+        "output_tokens": 0,
+    }
+    final_state = await compiled.ainvoke(initial_state)
+
+    return AgentTurnResult(
+        assistant_text=final_state["assistant_text"],
+        tool_trace=final_state["tool_trace"],
+        security_events=final_state["security_events"],
+        trust_receipt=final_state["trust_receipt"],
+        pending_confirmation_id=final_state["pending_confirmation_id"],
+        pending_high_value_step=final_state["pending_high_value_step"],
+        order_placed=final_state["order_placed"],
+        provider=final_state["provider"],
+        model=final_state["model"],
+        used_fallback=final_state["used_fallback"],
+        input_tokens=final_state["input_tokens"],
+        output_tokens=final_state["output_tokens"],
+    )

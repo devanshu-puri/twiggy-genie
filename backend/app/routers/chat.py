@@ -1,0 +1,385 @@
+"""SSE streaming Genie chat, deterministic confirm action, sessions, and live order SSE."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from collections.abc import AsyncIterator
+from typing import Any, Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi.responses import StreamingResponse
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.agent.graph import run_genie_turn
+from app.agent.llm_router import LLMRouter, SlidingWindowRateLimiter
+from app.agent.mcp_client import TwiggyMCPClient
+from app.database import get_db
+from app.models import ChatMessage, ChatSession, User
+from app.routers.auth import get_current_user
+from app.services.order_service import OrderError, get_user_order, list_user_orders
+
+router = APIRouter(prefix="/api", tags=["agent"])
+_bearer_scheme = HTTPBearer(auto_error=False)
+_rate_limiter = SlidingWindowRateLimiter(max_requests=40, window_seconds=60)
+
+
+def get_llm_router() -> LLMRouter:
+    """FastAPI dependency returning the configured LLMRouter (overridable in tests)."""
+    return LLMRouter()
+
+
+def get_chat_rate_limiter() -> SlidingWindowRateLimiter:
+    return _rate_limiter
+
+
+def _sse_frame(event: str, payload: dict[str, Any]) -> str:
+    return f"event: {event}\ndata: {json.dumps(payload)}\n\n"
+
+
+class ChatStreamRequest(BaseModel):
+    message: str = Field(..., min_length=1, max_length=2000)
+    session_id: str | None = Field(default=None, max_length=64)
+
+
+class ChatConfirmRequest(BaseModel):
+    session_id: str = Field(..., min_length=1, max_length=64)
+    action: Literal["confirm_order", "cancel_preview"] = "confirm_order"
+
+
+async def _build_order_memory_summary(session: AsyncSession, user_id: str) -> str:
+    """Summarize up to 3 recent non-cancelled orders for G2 preference memory."""
+    orders = await list_user_orders(session, user_id)
+    past = [o for o in orders if o.status != "CANCELLED"][:3]
+    if not past:
+        return ""
+    lines = []
+    for order in past:
+        dishes = ", ".join(f"{it.quantity}x {it.name}" for it in order.items[:3])
+        lines.append(f"- {order.restaurant_name} ({order.restaurant_id}): {dishes} (INR {order.total})")
+    return "\n".join(lines)
+
+
+async def _get_or_create_chat_session(
+    db: AsyncSession,
+    user_id: str,
+    session_id: str | None,
+    first_message: str,
+) -> ChatSession:
+    if session_id:
+        stmt = select(ChatSession).where(
+            ChatSession.id == session_id,
+            ChatSession.user_id == user_id,
+        )
+        existing = await db.scalar(stmt)
+        if existing is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail={"code": "ERR_SESSION_NOT_FOUND", "message": "Chat session not found."},
+            )
+        return existing
+
+    title = first_message.strip()[:60] or "New order chat"
+    created = ChatSession(user_id=user_id, title=title)
+    db.add(created)
+    await db.flush()
+    return created
+
+
+async def _load_history(db: AsyncSession, session_id: str) -> list[dict[str, str]]:
+    stmt = (
+        select(ChatMessage)
+        .where(ChatMessage.session_id == session_id)
+        .order_by(ChatMessage.created_at.asc())
+    )
+    rows = list((await db.scalars(stmt)).all())
+    return [{"role": row.role, "content": row.content} for row in rows[-12:]]
+
+
+@router.get("/chat/sessions")
+async def list_chat_sessions(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[dict[str, Any]]:
+    stmt = (
+        select(ChatSession)
+        .where(ChatSession.user_id == current_user.id)
+        .order_by(ChatSession.updated_at.desc())
+        .limit(20)
+    )
+    sessions = list((await db.scalars(stmt)).all())
+    return [
+        {
+            "id": s.id,
+            "title": s.title,
+            "pending_confirmation_id": s.pending_confirmation_id,
+            "pending_high_value_step": s.pending_high_value_step,
+            "updated_at": s.updated_at.isoformat(),
+        }
+        for s in sessions
+    ]
+
+
+@router.get("/chat/sessions/{session_id}/messages")
+async def read_chat_messages(
+    session_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[dict[str, Any]]:
+    chat_session = await db.scalar(
+        select(ChatSession).where(
+            ChatSession.id == session_id,
+            ChatSession.user_id == current_user.id,
+        )
+    )
+    if chat_session is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "ERR_SESSION_NOT_FOUND", "message": "Chat session not found."},
+        )
+    stmt = (
+        select(ChatMessage)
+        .where(ChatMessage.session_id == session_id)
+        .order_by(ChatMessage.created_at.asc())
+    )
+    rows = list((await db.scalars(stmt)).all())
+    return [
+        {
+            "id": m.id,
+            "role": m.role,
+            "content": m.content,
+            "tool_trace": m.tool_trace or [],
+            "security_events": m.security_events or [],
+            "trust_receipt": m.trust_receipt,
+            "created_at": m.created_at.isoformat(),
+        }
+        for m in rows
+    ]
+
+
+@router.post("/chat/stream")
+async def chat_stream(
+    request: Request,
+    payload: ChatStreamRequest,
+    credentials: HTTPAuthorizationCredentials | None = Depends(_bearer_scheme),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+    llm_router: LLMRouter = Depends(get_llm_router),
+) -> StreamingResponse:
+    """Stream Genie tokens, MCP tool traces, security intercepts, and Trust Receipts via SSE."""
+    client_ip = request.client.host if request.client else "unknown"
+    if not _rate_limiter.allow(f"{client_ip}:{current_user.id}"):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail={"code": "ERR_RATE_LIMITED", "message": "Too many messages. Wait a moment."},
+        )
+
+    assert credentials is not None
+    raw_bearer = credentials.credentials
+    mcp_url = f"{str(request.base_url).rstrip('/')}/mcp"
+    chat_session = await _get_or_create_chat_session(
+        db, current_user.id, payload.session_id, payload.message
+    )
+    history = await _load_history(db, chat_session.id)
+    memory = await _build_order_memory_summary(db, current_user.id)
+
+    db.add(ChatMessage(session_id=chat_session.id, role="user", content=payload.message))
+    await db.commit()
+
+    profile_dict = {
+        "name": current_user.name,
+        "diet": current_user.profile.diet,
+        "allergens": list(current_user.profile.allergens),
+        "city": current_user.profile.city,
+        "address": current_user.profile.address,
+        "default_budget": current_user.profile.default_budget,
+    }
+    session_id = chat_session.id
+    pending_cnf = chat_session.pending_confirmation_id
+    pending_hv_step = chat_session.pending_high_value_step
+
+    async def event_generator() -> AsyncIterator[str]:
+        queue: asyncio.Queue[tuple[str, dict[str, Any]] | None] = asyncio.Queue()
+
+        async def on_event(event: str, data: dict[str, Any]) -> None:
+            await queue.put((event, data))
+
+        yield _sse_frame("session", {"session_id": session_id})
+
+        mcp_client = TwiggyMCPClient(mcp_url=mcp_url, bearer_token=raw_bearer)
+
+        async def _run_turn() -> None:
+            try:
+                result = await run_genie_turn(
+                    user_message=payload.message,
+                    action=None,
+                    profile_dict=profile_dict,
+                    history_messages=history,
+                    pending_confirmation_id=pending_cnf,
+                    pending_high_value_step=pending_hv_step,
+                    mcp_client=mcp_client,
+                    llm_router=llm_router,
+                    order_memory=memory,
+                    on_event=on_event,
+                )
+                # Persist updated confirmation state and assistant turn.
+                refreshed = await db.get(ChatSession, session_id)
+                if refreshed is not None:
+                    refreshed.pending_confirmation_id = result.pending_confirmation_id
+                    refreshed.pending_high_value_step = result.pending_high_value_step
+                db.add(
+                    ChatMessage(
+                        session_id=session_id,
+                        role="assistant",
+                        content=result.assistant_text,
+                        tool_trace=result.tool_trace or None,
+                        security_events=result.security_events or None,
+                        trust_receipt=result.trust_receipt,
+                    )
+                )
+                await db.commit()
+                await queue.put(
+                    (
+                        "done",
+                        {
+                            "session_id": session_id,
+                            "pending_confirmation_id": result.pending_confirmation_id,
+                            "pending_high_value_step": result.pending_high_value_step,
+                            "provider": result.provider,
+                            "model": result.model,
+                            "used_fallback": result.used_fallback,
+                            "input_tokens": result.input_tokens,
+                            "output_tokens": result.output_tokens,
+                        },
+                    )
+                )
+            except Exception as exc:  # noqa: BLE001
+                await queue.put(
+                    ("error", {"code": "ERR_AGENT_FAILED", "message": f"Agent error ({type(exc).__name__})."})
+                )
+            finally:
+                await queue.put(None)
+
+        task = asyncio.create_task(_run_turn())
+        try:
+            while True:
+                item = await queue.get()
+                if item is None:
+                    break
+                ev_name, ev_data = item
+                yield _sse_frame(ev_name, ev_data)
+        finally:
+            if not task.done():
+                task.cancel()
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
+@router.post("/chat/confirm")
+async def confirm_pending_order(
+    request: Request,
+    payload: ChatConfirmRequest,
+    credentials: HTTPAuthorizationCredentials | None = Depends(_bearer_scheme),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+    llm_router: LLMRouter = Depends(get_llm_router),
+) -> dict[str, Any]:
+    """Deterministic human-only confirmation / cancellation endpoint calling /mcp."""
+    assert credentials is not None
+    chat_session = await db.scalar(
+        select(ChatSession).where(
+            ChatSession.id == payload.session_id,
+            ChatSession.user_id == current_user.id,
+        )
+    )
+    if chat_session is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "ERR_SESSION_NOT_FOUND", "message": "Chat session not found."},
+        )
+
+    mcp_url = f"{str(request.base_url).rstrip('/')}/mcp"
+    mcp_client = TwiggyMCPClient(mcp_url=mcp_url, bearer_token=credentials.credentials)
+    result = await run_genie_turn(
+        user_message="",
+        action=payload.action,
+        profile_dict={
+            "name": current_user.name,
+            "diet": current_user.profile.diet,
+            "allergens": list(current_user.profile.allergens),
+            "city": current_user.profile.city,
+            "address": current_user.profile.address,
+            "default_budget": current_user.profile.default_budget,
+        },
+        history_messages=[],
+        pending_confirmation_id=chat_session.pending_confirmation_id,
+        pending_high_value_step=chat_session.pending_high_value_step,
+        mcp_client=mcp_client,
+        llm_router=llm_router,
+    )
+
+    chat_session.pending_confirmation_id = result.pending_confirmation_id
+    chat_session.pending_high_value_step = result.pending_high_value_step
+    db.add(
+        ChatMessage(
+            session_id=chat_session.id,
+            role="assistant",
+            content=result.assistant_text,
+            tool_trace=result.tool_trace or None,
+        )
+    )
+    await db.commit()
+
+    return {
+        "session_id": chat_session.id,
+        "assistant_text": result.assistant_text,
+        "tool_trace": result.tool_trace,
+        "pending_confirmation_id": result.pending_confirmation_id,
+        "pending_high_value_step": result.pending_high_value_step,
+        "order_placed": result.order_placed,
+    }
+
+
+@router.get("/orders/{order_id}/stream")
+async def stream_order_status(
+    order_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> StreamingResponse:
+    """G3: Push timestamp-computed live order status updates via SSE until terminal state."""
+    try:
+        initial_order = await get_user_order(db, current_user.id, order_id)
+    except OrderError as exc:
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail={"code": exc.code, "message": exc.message},
+        ) from exc
+
+    async def order_events() -> AsyncIterator[str]:
+        last_status: str | None = None
+        for _ in range(90):  # ~3 min max stream cap covering full 150s lifecycle
+            order = await get_user_order(db, current_user.id, order_id)
+            if order.status != last_status:
+                last_status = order.status
+                yield _sse_frame("status", order.model_dump(mode="json"))
+            if order.status in ("DELIVERED", "CANCELLED"):
+                yield _sse_frame("done", {"order_id": order.order_id, "status": order.status})
+                return
+            await asyncio.sleep(2)
+
+    _ = initial_order
+    return StreamingResponse(
+        order_events(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
