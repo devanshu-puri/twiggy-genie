@@ -15,6 +15,13 @@ from app.agent.llm_router import LLMRouter, LLMUnavailableError
 from app.agent.mcp_client import TwiggyMCPClient
 from app.agent.prompts import build_system_prompt
 from app.domain.constants import HIGH_VALUE_THRESHOLD
+from app.domain.discovery import (
+    detect_clarification_need,
+    flatten_search_results,
+    is_discovery_only_query,
+    parse_refinement_request,
+    refine_search_results,
+)
 
 MAX_TOOL_ITERATIONS = 6
 
@@ -61,6 +68,8 @@ class AgentTurnResult:
     pending_confirmation_id: str | None = None
     pending_high_value_step: int = 0
     order_placed: dict[str, Any] | None = None
+    search_results: list[dict[str, Any]] = field(default_factory=list)
+    quick_replies: list[str] = field(default_factory=list)
     provider: str | None = None
     model: str | None = None
     used_fallback: bool = False
@@ -78,6 +87,8 @@ class _GraphState(TypedDict):
     pending_confirmation_id: str | None
     pending_high_value_step: int
     order_placed: dict[str, Any] | None
+    search_results: list[dict[str, Any]]
+    quick_replies: list[str]
     handled_by_gate: bool
     provider: str | None
     model: str | None
@@ -102,15 +113,20 @@ async def run_genie_turn(
     mcp_client: TwiggyMCPClient,
     llm_router: LLMRouter,
     order_memory: str = "",
+    active_search_results: list[dict[str, Any]] | None = None,
+    selected_context: dict[str, Any] | None = None,
     on_event: EventCallback | None = None,
 ) -> AgentTurnResult:
     """Execute one Genie turn over real /mcp with a deterministic human-approval gate."""
 
+    await _emit(on_event, "loading_stage", {"label": "Finding places for you"})
+    cart_is_empty = True
     # Load live cart summary via /mcp (zero direct DB shortcuts!).
     try:
         cart_res = await mcp_client.call_llm_tool("view_cart", {})
         cart_data = cart_res.data
         if cart_data.get("items"):
+            cart_is_empty = False
             item_bits = [
                 f"{it['quantity']}x {it['name']} ({it['dish_id']}, INR {it['unit_price']})"
                 for it in cart_data["items"]
@@ -127,6 +143,20 @@ async def run_genie_turn(
 
     tool_specs = await mcp_client.list_llm_tools()
 
+    discovery_only = is_discovery_only_query(user_message)
+    prior_cards = list(active_search_results or [])
+    context_note = ""
+    if selected_context and selected_context.get("restaurant_name"):
+        context_note = (
+            f"\nActive focus restaurant: {selected_context.get('restaurant_name')} "
+            f"({selected_context.get('restaurant_id')})."
+        )
+        if selected_context.get("dish_name"):
+            context_note += (
+                f" Focused dish: {selected_context.get('dish_name')} "
+                f"({selected_context.get('dish_id')})."
+            )
+
     system_prompt = build_system_prompt(
         user_name=str(profile_dict.get("name") or "User"),
         diet=str(profile_dict.get("diet") or "veg"),
@@ -135,7 +165,7 @@ async def run_genie_turn(
         address=str(profile_dict.get("address") or "City Center"),
         default_budget=int(profile_dict.get("default_budget") or 500),
         cart_summary=cart_summary,
-        order_memory=order_memory,
+        order_memory=f"{order_memory}{context_note}".strip(),
     )
 
     lc_messages: list[BaseMessage] = [SystemMessage(content=system_prompt)]
@@ -250,6 +280,31 @@ async def run_genie_turn(
                 "pending_high_value_step": 0,
             }
 
+        # Deterministic multi-turn refinement over active search results (never resets state!).
+        if prior_cards and not wants_confirm and not wants_reject and user_message:
+            criteria = parse_refinement_request(user_message)
+            if criteria.is_refinement:
+                refined = refine_search_results(prior_cards, criteria)
+                await _emit(on_event, "search_results", {"cards": refined.cards})
+                await _emit(on_event, "token", {"text": refined.explanation})
+                return {
+                    "handled_by_gate": True,
+                    "assistant_text": refined.explanation,
+                    "search_results": refined.cards,
+                }
+
+        # Deterministic follow-up clarification with quick-reply chips (zero cart mutation!).
+        if not wants_confirm and not wants_reject and not action and user_message:
+            clarification = detect_clarification_need(user_message, cart_empty=cart_is_empty)
+            if clarification is not None:
+                await _emit(on_event, "quick_replies", {"chips": clarification.quick_replies})
+                await _emit(on_event, "token", {"text": clarification.question})
+                return {
+                    "handled_by_gate": True,
+                    "assistant_text": clarification.question,
+                    "quick_replies": clarification.quick_replies,
+                }
+
         return {"handled_by_gate": False}
 
     def route_after_gate(state: _GraphState) -> str:
@@ -300,24 +355,54 @@ async def run_genie_turn(
         new_receipt = state["trust_receipt"]
         new_cnf_id = state["pending_confirmation_id"]
         new_hv_step = state["pending_high_value_step"]
+        new_cards = list(state["search_results"])
 
         for call in last.tool_calls:
             tool_name = str(call.get("name") or "")
             tool_args = dict(call.get("args") or {})
             call_id = str(call.get("id") or tool_name)
 
+            stage_label = {
+                "search_restaurants": "Lining up the best spots",
+                "get_menu": "Reading what people say",
+                "add_to_cart": "Putting it together",
+                "preview_order": "Sealing your Trust Receipt",
+            }.get(tool_name, "Putting it together")
+            await _emit(on_event, "loading_stage", {"label": stage_label})
+
             await _emit(
                 on_event,
                 "tool_call",
                 {"tool": tool_name, "arguments": tool_args, "source": "llm"},
             )
-            try:
-                mcp_res = await mcp_client.call_llm_tool(tool_name, tool_args)
-                payload = mcp_res.data
-                latency_ms = mcp_res.latency_ms
-            except PermissionError as exc:
-                payload = {"status": "blocked", "error_code": "ERR_TOOL_FORBIDDEN", "message": str(exc)}
+            if tool_name == "add_to_cart" and discovery_only:
+                payload = {
+                    "status": "blocked",
+                    "error_code": "ERR_DISCOVERY_ONLY",
+                    "message": (
+                        "User asked to discover/compare options, not add to cart yet. "
+                        "Present the matching options clearly so they can choose."
+                    ),
+                }
                 latency_ms = 0
+            else:
+                try:
+                    mcp_res = await mcp_client.call_llm_tool(tool_name, tool_args)
+                    payload = mcp_res.data
+                    latency_ms = mcp_res.latency_ms
+                except PermissionError as exc:
+                    payload = {
+                        "status": "blocked",
+                        "error_code": "ERR_TOOL_FORBIDDEN",
+                        "message": str(exc),
+                    }
+                    latency_ms = 0
+
+            if tool_name == "search_restaurants" and payload.get("status") == "ok":
+                flattened = flatten_search_results(payload.get("restaurants") or [])
+                if flattened:
+                    new_cards = flattened
+                    await _emit(on_event, "search_results", {"cards": flattened})
 
             new_trace.append(
                 {
@@ -374,6 +459,7 @@ async def run_genie_turn(
             "trust_receipt": new_receipt,
             "pending_confirmation_id": new_cnf_id,
             "pending_high_value_step": new_hv_step,
+            "search_results": new_cards,
         }
 
     workflow = StateGraph(_GraphState)
@@ -404,6 +490,8 @@ async def run_genie_turn(
         "pending_confirmation_id": pending_confirmation_id,
         "pending_high_value_step": pending_high_value_step,
         "order_placed": None,
+        "search_results": prior_cards,
+        "quick_replies": [],
         "handled_by_gate": False,
         "provider": None,
         "model": None,
@@ -421,6 +509,8 @@ async def run_genie_turn(
         pending_confirmation_id=final_state["pending_confirmation_id"],
         pending_high_value_step=final_state["pending_high_value_step"],
         order_placed=final_state["order_placed"],
+        search_results=final_state["search_results"],
+        quick_replies=final_state["quick_replies"],
         provider=final_state["provider"],
         model=final_state["model"],
         used_fallback=final_state["used_fallback"],

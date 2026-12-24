@@ -1,5 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BarChart3, CloudSun, LogOut, ShieldAlert, ShieldCheck, SlidersHorizontal, Users } from "lucide-react";
+import {
+  BarChart3,
+  CloudSun,
+  LogOut,
+  PanelRightClose,
+  PanelRightOpen,
+  ShieldAlert,
+  ShieldCheck,
+  SlidersHorizontal,
+  Users,
+} from "lucide-react";
 import {
   cancelOrderById,
   confirmPendingOrder,
@@ -14,7 +24,9 @@ import {
   type ContextSuggestions,
   type DietType,
   type Order,
+  type SearchResultCard,
   type SecurityInterceptEvent,
+  type SelectedContext,
   type StoredAuth,
   type ToolTraceEntry,
   type TrustReceiptPayload,
@@ -46,6 +58,10 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
   const [messages, setMessages] = useState<ChatBubble[]>([]);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [streaming, setStreaming] = useState(false);
+  const [loadingStage, setLoadingStage] = useState("Finding places for you");
+  const [activeResults, setActiveResults] = useState<SearchResultCard[]>([]);
+  const [selectedContext, setSelectedContext] = useState<SelectedContext | null>(null);
+  const [mobilePanelOpen, setMobilePanelOpen] = useState(false);
   const [confirmBusy, setConfirmBusy] = useState(false);
   const [cartBusy, setCartBusy] = useState(false);
   const [cart, setCart] = useState<Cart>(EMPTY_CART);
@@ -116,64 +132,88 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
         trustReceipt: null,
       };
       setMessages((prev) => [...prev, userBubble, assistantBubble]);
+      setLoadingStage("Finding places for you");
       setStreaming(true);
 
       try {
-        await streamChat(auth.token, text, sessionId, (event, data) => {
-          if (event === "session" && typeof data.session_id === "string") {
-            setSessionId(data.session_id);
-          } else if (event === "token" && typeof data.text === "string") {
-            setMessages((prev) =>
-              prev.map((m) => (m.id === assistantId ? { ...m, content: m.content + data.text } : m)),
-            );
-          } else if (event === "tool_call") {
-            const entry: ToolTraceEntry = {
-              tool: String(data.tool ?? ""),
-              arguments: (data.arguments as Record<string, unknown>) ?? {},
-              source: typeof data.source === "string" ? data.source : "llm",
-            };
-            setTraces((prev) => [entry, ...prev]);
-            setMessages((prev) =>
-              prev.map((m) =>
-                m.id === assistantId
-                  ? { ...m, toolTrace: [...(m.toolTrace ?? []), entry] }
-                  : m,
-              ),
-            );
-          } else if (event === "tool_result") {
-            const toolName = String(data.tool ?? "");
-            const latency = Number(data.latency_ms ?? 0);
-            setTraces((prev) =>
-              prev.map((entry, idx) =>
-                idx === 0 && entry.tool === toolName
-                  ? { ...entry, latency_ms: latency }
-                  : entry,
-              ),
-            );
-          } else if (event === "security_intercept") {
-            setSecurityEvents((prev) => [data as unknown as SecurityInterceptEvent, ...prev]);
-          } else if (event === "trust_receipt") {
-            const payload = data as unknown as TrustReceiptPayload;
-            setPendingConfirmationId(payload.confirmation_id);
-            setPendingHighValueStep(payload.requires_high_value_reconfirm ? 1 : 0);
-            setMessages((prev) =>
-              prev.map((m) => (m.id === assistantId ? { ...m, trustReceipt: payload } : m)),
-            );
-          } else if (event === "done") {
-            setPendingConfirmationId(
-              (data.pending_confirmation_id as string | null) ?? null,
-            );
-            setPendingHighValueStep(Number(data.pending_high_value_step ?? 0));
-          } else if (event === "error") {
-            setMessages((prev) =>
-              prev.map((m) =>
-                m.id === assistantId
-                  ? { ...m, content: String(data.message ?? "Genie encountered an error.") }
-                  : m,
-              ),
-            );
-          }
-        });
+        await streamChat(
+          auth.token,
+          text,
+          sessionId,
+          (event, data) => {
+            if (event === "session" && typeof data.session_id === "string") {
+              setSessionId(data.session_id);
+            } else if (event === "loading_stage" && typeof data.label === "string") {
+              setLoadingStage(data.label);
+            } else if (event === "search_results" && Array.isArray(data.cards)) {
+              const cards = data.cards as SearchResultCard[];
+              setActiveResults(cards);
+              setMessages((prev) =>
+                prev.map((m) => (m.id === assistantId ? { ...m, searchResults: cards } : m)),
+              );
+            } else if (event === "quick_replies" && Array.isArray(data.chips)) {
+              const chips = data.chips as string[];
+              setMessages((prev) =>
+                prev.map((m) => (m.id === assistantId ? { ...m, quickReplies: chips } : m)),
+              );
+            } else if (event === "token" && typeof data.text === "string") {
+              setMessages((prev) =>
+                prev.map((m) => (m.id === assistantId ? { ...m, content: m.content + data.text } : m)),
+              );
+            } else if (event === "tool_call") {
+              const entry: ToolTraceEntry = {
+                tool: String(data.tool ?? ""),
+                arguments: (data.arguments as Record<string, unknown>) ?? {},
+                source: typeof data.source === "string" ? data.source : "llm",
+              };
+              setTraces((prev) => [entry, ...prev]);
+              setMessages((prev) =>
+                prev.map((m) =>
+                  m.id === assistantId
+                    ? { ...m, toolTrace: [...(m.toolTrace ?? []), entry] }
+                    : m,
+                ),
+              );
+            } else if (event === "tool_result") {
+              const toolName = String(data.tool ?? "");
+              const latency = Number(data.latency_ms ?? 0);
+              setTraces((prev) =>
+                prev.map((entry, idx) =>
+                  idx === 0 && entry.tool === toolName
+                    ? { ...entry, latency_ms: latency }
+                    : entry,
+                ),
+              );
+            } else if (event === "security_intercept") {
+              setSecurityEvents((prev) => [data as unknown as SecurityInterceptEvent, ...prev]);
+            } else if (event === "trust_receipt") {
+              const payload = data as unknown as TrustReceiptPayload;
+              setPendingConfirmationId(payload.confirmation_id);
+              setPendingHighValueStep(payload.requires_high_value_reconfirm ? 1 : 0);
+              setMessages((prev) =>
+                prev.map((m) => (m.id === assistantId ? { ...m, trustReceipt: payload } : m)),
+              );
+            } else if (event === "done") {
+              setPendingConfirmationId(
+                (data.pending_confirmation_id as string | null) ?? null,
+              );
+              setPendingHighValueStep(Number(data.pending_high_value_step ?? 0));
+              if (Array.isArray(data.search_results) && data.search_results.length > 0) {
+                setActiveResults(data.search_results as SearchResultCard[]);
+              }
+            } else if (event === "error") {
+              setMessages((prev) =>
+                prev.map((m) =>
+                  m.id === assistantId
+                    ? { ...m, content: String(data.message ?? "Genie encountered an error.") }
+                    : m,
+                ),
+              );
+            }
+          },
+          undefined,
+          { activeResults, selectedContext },
+        );
       } catch (err) {
         setMessages((prev) =>
           prev.map((m) =>
@@ -187,7 +227,43 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
         void refreshCartAndOrders();
       }
     },
-    [auth.token, sessionId, refreshCartAndOrders],
+    [auth.token, sessionId, activeResults, selectedContext, refreshCartAndOrders],
+  );
+
+  const handleSelectAskMore = useCallback((card: SearchResultCard) => {
+    setSelectedContext({
+      restaurant_id: card.restaurant_id,
+      restaurant_name: card.restaurant_name,
+      dish_id: card.dish_id,
+      dish_name: card.dish_name,
+    });
+  }, []);
+
+  const handleAddCardToCart = useCallback(
+    async (card: SearchResultCard) => {
+      setCartBusy(true);
+      try {
+        const updated = await mutateCartItem(auth.token, {
+          dish_id: card.dish_id,
+          quantity: 1,
+          mode: "add",
+        });
+        setCart(updated);
+        await handleSend("Preview my cart and show the Trust Receipt");
+      } catch (err) {
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `e-${Date.now()}`,
+            role: "assistant",
+            content: err instanceof Error ? err.message : "Could not add dish to cart.",
+          },
+        ]);
+      } finally {
+        setCartBusy(false);
+      }
+    },
+    [auth.token, handleSend],
   );
 
   const handleConfirmAction = async (action: "confirm_order" | "cancel_preview") => {
@@ -312,6 +388,18 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
           </button>
           <button
             type="button"
+            onClick={() => setMobilePanelOpen((open) => !open)}
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-amber-300/30 bg-amber-400/10 px-2.5 py-1.5 text-xs font-medium text-amber-200 hover:bg-amber-400/20 lg:hidden"
+          >
+            {mobilePanelOpen ? (
+              <PanelRightClose className="h-3.5 w-3.5" />
+            ) : (
+              <PanelRightOpen className="h-3.5 w-3.5" />
+            )}
+            Cart & Wiretap{cart.items.length > 0 ? ` (${cart.items.length})` : ""}
+          </button>
+          <button
+            type="button"
             onClick={onSignOut}
             className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1.5 text-xs text-[var(--text-muted)] hover:bg-white/10 hover:text-[var(--text-primary)]"
           >
@@ -343,20 +431,33 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
       ) : null}
 
       <div className="grid flex-1 grid-cols-1 gap-4 lg:grid-cols-[1fr_320px]">
-        <ChatPanel
-          authToken={auth.token}
-          messages={messages}
-          streaming={streaming}
-          pendingConfirmationId={pendingConfirmationId}
-          pendingHighValueStep={pendingHighValueStep}
-          confirmBusy={confirmBusy}
-          onSend={(text) => void handleSend(text)}
-          onConfirm={() => void handleConfirmAction("confirm_order")}
-          onCancelPreview={() => void handleConfirmAction("cancel_preview")}
-          contextChips={contextInfo ? [...contextInfo.suggestions.slice(0, 2), "Kuch teekha mangao 300 ke andar, peanut mat dalna", "Something nice"] : undefined}
-        />
+        <div className="min-w-0">
+          <ChatPanel
+            authToken={auth.token}
+            userName={auth.user.name}
+            messages={messages}
+            streaming={streaming}
+            loadingStage={loadingStage}
+            pendingConfirmationId={pendingConfirmationId}
+            pendingHighValueStep={pendingHighValueStep}
+            confirmBusy={confirmBusy}
+            selectedContext={selectedContext}
+            onClearContext={() => setSelectedContext(null)}
+            onSelectAskMore={handleSelectAskMore}
+            onAddCardToCart={(card) => void handleAddCardToCart(card)}
+            onSend={(text) => void handleSend(text)}
+            onConfirm={() => void handleConfirmAction("confirm_order")}
+            onCancelPreview={() => void handleConfirmAction("cancel_preview")}
+            contextChips={[
+              "What to order at Royal Darbar 61",
+              "Kadhai chicken under ₹400 nearby",
+              ...(contextInfo ? contextInfo.suggestions.slice(0, 1) : ["Healthy lunch under ₹350"]),
+              "Something nice",
+            ]}
+          />
+        </div>
 
-        <div className="flex flex-col gap-4">
+        <div className={`${mobilePanelOpen ? "flex" : "hidden"} flex-col gap-4 lg:flex`}>
           <CartDrawer
             cart={cart}
             activeOrder={activeOrder}

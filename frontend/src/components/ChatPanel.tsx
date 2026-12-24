@@ -1,6 +1,14 @@
 import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { Mic, MicOff, Send, Sparkles, Square, Volume2, Wrench } from "lucide-react";
-import { synthesizeSpeech, type ToolTraceEntry, type TrustReceiptPayload } from "../lib/api";
+import { Mic, MicOff, Send, Square, Volume2, Wrench, X } from "lucide-react";
+import {
+  synthesizeSpeech,
+  type SearchResultCard,
+  type SelectedContext,
+  type ToolTraceEntry,
+  type TrustReceiptPayload,
+} from "../lib/api";
+import LoadingSkeleton from "./LoadingSkeleton";
+import RestaurantCarousel from "./RestaurantCarousel";
 import TrustReceiptCard from "./TrustReceiptCard";
 
 export interface ChatBubble {
@@ -9,6 +17,8 @@ export interface ChatBubble {
   content: string;
   toolTrace?: ToolTraceEntry[];
   trustReceipt?: TrustReceiptPayload | null;
+  searchResults?: SearchResultCard[];
+  quickReplies?: string[];
 }
 
 interface BrowserSpeechRecognition {
@@ -111,11 +121,17 @@ function stripForSpeech(text: string): string {
 
 interface Props {
   authToken?: string;
+  userName?: string;
   messages: ChatBubble[];
   streaming: boolean;
+  loadingStage: string;
   pendingConfirmationId: string | null;
   pendingHighValueStep: number;
   confirmBusy: boolean;
+  selectedContext: SelectedContext | null;
+  onClearContext: () => void;
+  onSelectAskMore: (card: SearchResultCard) => void;
+  onAddCardToCart: (card: SearchResultCard) => void;
   onSend: (text: string) => void;
   onConfirm: () => void;
   onCancelPreview: () => void;
@@ -123,24 +139,37 @@ interface Props {
 }
 
 const QUICK_CHIPS = [
-  "Order something spicy under ₹300, under 30 min",
-  "Kuch teekha mangao 300 ke andar, peanut mat dalna",
-  "Show me Chinese food",
+  "What to order at Royal Darbar 61",
+  "Kadhai chicken under ₹400 nearby",
+  "Healthy lunch under ₹350",
   "Something nice",
+];
+
+const CONTEXT_FOLLOW_UP_CHIPS = [
+  "What's the best dishes to try?",
+  "Give me details about this dish",
+  "Order this for me",
 ];
 
 export default function ChatPanel({
   authToken,
+  userName,
   messages,
   streaming,
+  loadingStage,
   pendingConfirmationId,
   pendingHighValueStep,
   confirmBusy,
+  selectedContext,
+  onClearContext,
+  onSelectAskMore,
+  onAddCardToCart,
   onSend,
   onConfirm,
   onCancelPreview,
   contextChips,
 }: Props) {
+  const firstName = (userName ?? "there").trim().split(/\s+/)[0] || "there";
   const [draft, setDraft] = useState("");
   const [listening, setListening] = useState(false);
   const [speakingId, setSpeakingId] = useState<string | null>(null);
@@ -252,26 +281,28 @@ export default function ChatPanel({
     <section className="glass-panel flex h-[calc(100vh-7.5rem)] min-h-[520px] flex-col rounded-2xl">
       <div className="flex-1 space-y-4 overflow-y-auto p-4 sm:p-5">
         {messages.length === 0 ? (
-          <div className="flex h-full flex-col justify-center gap-4">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-400/15 text-amber-300 ring-1 ring-amber-300/30">
-              <Sparkles className="h-5 w-5" />
+          <div className="flex h-full flex-col items-center justify-center gap-5 px-2 text-center">
+            <div className="genie-orb flex h-14 w-14 items-center justify-center rounded-full p-[3px] shadow-lg shadow-amber-500/20">
+              <div className="flex h-full w-full items-center justify-center rounded-full bg-[#0d0f14] text-lg font-semibold text-amber-200">
+                ✦
+              </div>
             </div>
             <div>
-              <h2 className="text-xl font-semibold text-[var(--text-primary)]">
-                What are you craving today?
+              <h2 className="text-2xl font-semibold tracking-tight text-[var(--text-primary)]">
+                Hey {firstName}, how can I help you today?
               </h2>
-              <p className="mt-1 max-w-md text-sm text-[var(--text-muted)]">
-                Your diet, allergens, city, and address are already locked in code. Genie proposes
-                via <code>/mcp</code>, and nothing is ordered until you approve the Trust Receipt.
+              <p className="mx-auto mt-1.5 max-w-md text-sm text-[var(--text-muted)]">
+                Your diet, allergens, city, and address are locked in code. Compare options safely,
+                then approve the Trust Receipt before anything is ordered.
               </p>
             </div>
-            <div className="flex flex-wrap gap-2">
+            <div className="flex max-w-lg flex-wrap justify-center gap-2">
               {chipList.map((chip) => (
                 <button
                   key={chip}
                   type="button"
                   onClick={() => onSend(chip)}
-                  className="cursor-pointer rounded-full border border-white/12 bg-white/5 px-3 py-1.5 text-xs text-[var(--text-primary)] transition hover:border-amber-400/40 hover:bg-amber-400/10"
+                  className="cursor-pointer rounded-full border border-white/12 bg-white/5 px-3.5 py-1.5 text-xs text-[var(--text-primary)] transition hover:border-amber-400/40 hover:bg-amber-400/10"
                 >
                   {chip}
                 </button>
@@ -281,6 +312,9 @@ export default function ChatPanel({
         ) : (
           messages.map((msg) => {
             const isSpeaking = speakingId === msg.id;
+            const hasCards = Boolean(msg.searchResults && msg.searchResults.length > 0);
+            const isLoadingBubble =
+              msg.role === "assistant" && streaming && !msg.content && !hasCards;
             return (
               <div
                 key={msg.id}
@@ -301,7 +335,7 @@ export default function ChatPanel({
                 ) : null}
 
                 <div
-                  className={`max-w-[90%] rounded-2xl px-4 py-2.5 text-sm sm:max-w-[85%] ${
+                  className={`max-w-[92%] rounded-2xl px-4 py-2.5 text-sm sm:max-w-[85%] ${
                     msg.role === "user"
                       ? "bg-amber-400/15 text-[var(--text-primary)] ring-1 ring-amber-300/25"
                       : "bg-white/6 text-[var(--text-primary)] ring-1 ring-white/10"
@@ -309,8 +343,8 @@ export default function ChatPanel({
                 >
                   {msg.content ? (
                     <FormattedMessage content={msg.content} />
-                  ) : streaming ? (
-                    <span className="text-[var(--text-muted)]">Thinking...</span>
+                  ) : isLoadingBubble ? (
+                    <LoadingSkeleton stageLabel={loadingStage} />
                   ) : null}
 
                   {msg.role === "assistant" && msg.content && (ttsSupported || authToken) ? (
@@ -342,6 +376,33 @@ export default function ChatPanel({
                   ) : null}
                 </div>
 
+                {hasCards && msg.searchResults ? (
+                  <div className="w-full max-w-full overflow-hidden">
+                    <RestaurantCarousel
+                      cards={msg.searchResults}
+                      busy={streaming || confirmBusy}
+                      onSelectAskMore={onSelectAskMore}
+                      onAddToCart={onAddCardToCart}
+                    />
+                  </div>
+                ) : null}
+
+                {msg.role === "assistant" && msg.quickReplies && msg.quickReplies.length > 0 ? (
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {msg.quickReplies.map((chip) => (
+                      <button
+                        key={chip}
+                        type="button"
+                        disabled={streaming}
+                        onClick={() => onSend(chip)}
+                        className="cursor-pointer rounded-full border border-amber-300/25 bg-amber-400/10 px-3 py-1 text-xs text-amber-100 transition hover:bg-amber-400/20 disabled:opacity-50"
+                      >
+                        {chip}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+
                 {msg.trustReceipt ? (
                   <div className="w-full max-w-full">
                     <TrustReceiptCard
@@ -360,6 +421,39 @@ export default function ChatPanel({
         )}
         <div ref={endRef} />
       </div>
+
+      {selectedContext ? (
+        <div className="border-t border-white/10 bg-black/25 px-3.5 py-2.5">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <span className="truncate text-xs font-medium text-amber-200">
+              Asking about <strong className="text-white">{selectedContext.restaurant_name}</strong>
+              {selectedContext.dish_name ? ` · ${selectedContext.dish_name}` : ""}
+            </span>
+            <button
+              type="button"
+              onClick={onClearContext}
+              className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border border-white/12 bg-white/5 px-2 py-0.5 text-[11px] text-[var(--text-muted)] hover:text-white"
+              aria-label="Clear focused restaurant"
+            >
+              <X className="h-3 w-3" />
+              Clear
+            </button>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {CONTEXT_FOLLOW_UP_CHIPS.map((chip) => (
+              <button
+                key={chip}
+                type="button"
+                disabled={streaming}
+                onClick={() => onSend(chip)}
+                className="cursor-pointer rounded-full border border-white/12 bg-white/5 px-2.5 py-1 text-[11px] text-[var(--text-primary)] transition hover:border-amber-400/40 hover:bg-amber-400/10 disabled:opacity-50"
+              >
+                {chip}
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : null}
 
       <form
         onSubmit={handleSubmit}

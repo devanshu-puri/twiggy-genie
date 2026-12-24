@@ -28,6 +28,8 @@ router = APIRouter(prefix="/api", tags=["agent"])
 logger = logging.getLogger(__name__)
 _bearer_scheme = HTTPBearer(auto_error=False)
 _rate_limiter = SlidingWindowRateLimiter(max_requests=40, window_seconds=60)
+# Ephemeral mirror of active carousel results per chat session (no breaking DB migration).
+_SESSION_ACTIVE_RESULTS: dict[str, list[dict[str, Any]]] = {}
 
 
 def _resolve_self_mcp_url(request: Request) -> str:
@@ -68,6 +70,8 @@ def _sse_frame(event: str, payload: dict[str, Any]) -> str:
 class ChatStreamRequest(BaseModel):
     message: str = Field(..., min_length=1, max_length=2000)
     session_id: str | None = Field(default=None, max_length=64)
+    active_results: list[dict[str, Any]] | None = None
+    selected_context: dict[str, Any] | None = None
 
 
 class ChatConfirmRequest(BaseModel):
@@ -225,6 +229,11 @@ async def chat_stream(
     session_id = chat_session.id
     pending_cnf = chat_session.pending_confirmation_id
     pending_hv_step = chat_session.pending_high_value_step
+    active_cards = (
+        payload.active_results
+        if payload.active_results is not None
+        else _SESSION_ACTIVE_RESULTS.get(session_id, [])
+    )
 
     async def event_generator() -> AsyncIterator[str]:
         queue: asyncio.Queue[tuple[str, dict[str, Any]] | None] = asyncio.Queue()
@@ -248,8 +257,12 @@ async def chat_stream(
                     mcp_client=mcp_client,
                     llm_router=llm_router,
                     order_memory=memory,
+                    active_search_results=active_cards,
+                    selected_context=payload.selected_context,
                     on_event=on_event,
                 )
+                if result.search_results:
+                    _SESSION_ACTIVE_RESULTS[session_id] = result.search_results
                 # Persist updated confirmation state and assistant turn.
                 refreshed = await db.get(ChatSession, session_id)
                 if refreshed is not None:
@@ -273,6 +286,8 @@ async def chat_stream(
                             "session_id": session_id,
                             "pending_confirmation_id": result.pending_confirmation_id,
                             "pending_high_value_step": result.pending_high_value_step,
+                            "search_results": result.search_results,
+                            "quick_replies": result.quick_replies,
                             "provider": result.provider,
                             "model": result.model,
                             "used_fallback": result.used_fallback,

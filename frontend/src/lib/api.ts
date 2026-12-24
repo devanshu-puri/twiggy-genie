@@ -349,12 +349,44 @@ async function consumeSseStream(
   }
 }
 
+export interface SearchResultCard {
+  restaurant_id: string;
+  restaurant_name: string;
+  cuisine: string;
+  city: string;
+  rating: number;
+  distance_km: number;
+  open_hours: string;
+  is_open: boolean;
+  dish_id: string;
+  dish_name: string;
+  price: number;
+  veg_type: "veg" | "egg" | "nonveg";
+  jain_friendly: boolean;
+  spice_level: number;
+  allergens: string[];
+  eta_minutes: number;
+  highlight: string;
+  badges: string[];
+}
+
+export interface SelectedContext {
+  restaurant_id: string;
+  restaurant_name: string;
+  dish_id?: string;
+  dish_name?: string;
+}
+
 export async function streamChat(
   token: string,
   message: string,
   sessionId: string | null,
   onEvent: (event: string, data: Record<string, unknown>) => void,
   signal?: AbortSignal,
+  options?: {
+    activeResults?: SearchResultCard[];
+    selectedContext?: SelectedContext | null;
+  },
 ): Promise<void> {
   const response = await fetch(`${getApiBaseUrl()}/api/chat/stream`, {
     method: "POST",
@@ -363,7 +395,12 @@ export async function streamChat(
       Authorization: `Bearer ${token}`,
       Accept: "text/event-stream",
     },
-    body: JSON.stringify({ message, session_id: sessionId }),
+    body: JSON.stringify({
+      message,
+      session_id: sessionId,
+      active_results: options?.activeResults,
+      selected_context: options?.selectedContext ?? null,
+    }),
     signal,
   });
   if (!response.ok) {

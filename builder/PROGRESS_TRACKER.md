@@ -2,7 +2,7 @@
 
 > **Instructions for Antigravity:** Update statuses (`[ ] TODO` -> `[~] IN PROGRESS` -> `[x] DONE`) with file paths and test counts after EVERY completed task. Never lose track of a requirement or trap.
 
-**Last Updated:** 2026-12-24 14:22 IST (All code & docs complete — 56/56 pytest passing, ruff clean, vite build ok, 0 secret hits)
+**Last Updated:** 2026-12-24 21:40 IST (Discovery UX upgrade complete — 63/63 pytest passing, ruff clean, vite build ok)
 **Current Phase:** Phase 7 docs/audit complete (remaining: commit, `.env` + Neon + Render/Vercel deploy, live `run_v1`/`run_v2`, Inspector screenshot)
 
 ---
