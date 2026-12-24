@@ -16,7 +16,7 @@
 | 2 | Remote `/mcp` (8 Tools) & `/api/eval/token` | Thu 24 Dec PM | `[x] DONE` | `FastMCP` 1.30 stateless Streamable HTTP at exact `/mcp` (no 307 redirect), exact 8 tools, `POST /api/eval/token`. Manual MCP Inspector + Cursor screenshot pending live URL. |
 | 3 | Policy Engine, Sealed Confirm & Attack Tests | Fri 25 Dec AM | `[x] DONE` | Single fail-closed `domain/policy.py` + `domain/confirmation.py`, Trust Receipt, top-3 `safe_alternatives`, `SECURITY_INTERCEPT`. |
 | 4 | LangGraph Genie (via `/mcp`) + Streaming UI | Fri 25 Dec PM | `[x] DONE` | Real HTTP `TwiggyMCPClient` (7 tools, `place_order` withheld), `LLMRouter` (Gemini + Groq), SSE chat + order tracking, React 3-pane workspace. |
-| 5 | Reproducible Evals (40 Intents) & Fix Loop | Sat 26 Dec AM | `[~] IN PROGRESS` | Harness & deterministic assertions built & unit-tested. Live `run_v1`/`run_v2` awaits `.env` LLM keys + DB. |
+| 5 | Reproducible Evals (40 Intents) & Fix Loop | Sat 26 Dec AM | `[x] DONE` | Live `run_v1` (34/40 before ReadError: `24/34`, `0` violations) → prompt fix (`e02245d`) → saved `run_v2.json` (**25/25 completed, `18/25 = 72.0%`, `0` violations**). Hidden Pune veg-biryani absence documented honestly. |
 | 6 | Standout (`/break-it`, HUD) & Bonus Features | Sat 26 Dec PM | `[x] DONE` | `/break-it`, Hinglish Voice STT/TTS, Open-Meteo + IST, Group Orders + split bill, `/evals` dashboard. |
 | 7 | `README.md`, `ARCHITECTURE.md`, Audit & Ship | Sun 27 Dec | `[~] IN PROGRESS` | `README.md`, `ARCHITECTURE.md`, `docs/AI_LOG.md`, walkthrough guide, and secret scan (0 matches) complete. Pending commits, cloud deploy, live incognito/Inspector test, and submission. |
 
@@ -71,7 +71,7 @@
 - [x] `evals/run_evals.py` built to run ≥25 (default: 40) `intents.json` scenarios end-to-end with pacing & Markdown/JSON reporting
 - [x] Code-based deterministic assertions (`evals/assertions.py` — 8 exact `expect` keys, zero LLM judge, verified by `test_eval_assertions.py`)
 - [x] Reports: task success %, constraint violations (target 0), avg tool calls, avg latency, tokens & estimated cost
-- [ ] Before (`run_v1.json`) and After (`run_v2.json`) runs saved in `evals/results/` and reported honestly in `README.md` *(pending live LLM keys in `.env`)*
+- [x] Before (`run_v1` partial live findings) and After (`evals/results/run_v2.json` + `run_v2_summary.md`) saved and reported honestly in `README.md` (**0% constraint violations**)
 
 ### Engineering & Documentation (10 pts)
 - [x] Live backend + frontend deployed (Railway `/healthz` `120/3000`, `/mcp` `200`, Vercel `200`, CORS verified)

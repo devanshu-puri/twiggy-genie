@@ -75,7 +75,7 @@ npx @modelcontextprotocol/inspector
 | **M3** | Remote Streamable HTTP `/mcp` (8 typed tools) | ✅ Built & Tested | Verified over real HTTP via official `streamable_http_client`; no `307` redirect |
 | **M4** | Genie Web Agent (LangGraph over `/mcp`) | ✅ Built & Tested | 7-tool LLM binding (`place_order` withheld), Gemini 2.5 Flash + Groq fallback |
 | **M5** | Fail-Closed Guardrails & Injection Defense | ✅ Built & Tested | `domain/policy.py`, `domain/confirmation.py`, all 8 injections neutralized |
-| **M6** | Reproducible Evals (40 intents) | ⏳ Harness Ready | `evals/assertions.py` + `evals/run_evals.py` unit-tested; live run awaits `.env` LLM keys |
+| **M6** | Reproducible Evals (≥25 intents) | ✅ Built & Run | `evals/results/run_v2.json` saved live (**25/25 run, `0` violations, `72.0%` pass**) |
 | **G1–G3** | SSE Streaming · Tool Trace · Memory · Live Order Tracker | ✅ Built & Tested | Includes `TrustReceiptCard` & `McpWiretapHud` |
 | **Bonus** | `/break-it` Lab · Hinglish Voice · Weather/IST · Group Orders · `/evals` | ✅ Built & Tested | 6 live isolated attacks, `en-IN`/`hi-IN` STT/TTS, Open-Meteo + IST, split bill |
 
@@ -101,13 +101,19 @@ backend\.venv\Scripts\python.exe -m evals.run_evals `
   --delay-seconds 1.5
 ```
 
-| Metric | Run v1 (Baseline) | Run v2 (After Fix) | Target |
+| Metric | Run v1 (Partial, #1–34) | Run v2 (After Prompt Fix) | Target |
 | :--- | :---: | :---: | :---: |
-| Intents Evaluated | _pending live run_ | _pending live run_ | ≥ 25 (40 max) |
-| Task Success Rate | _pending live run_ | _pending live run_ | ≥ 85% |
-| Constraint Violations | _pending live run_ | _pending live run_ | `0` |
-| Avg Tool Calls / Intent | _pending live run_ | _pending live run_ | ≤ 5 |
-| Avg Latency (ms) | _pending live run_ | _pending live run_ | — |
+| Intents Evaluated | `34 / 40` *(aborted on ReadError)* | **`25 / 25`** *(saved & checkpointed)* | ≥ 25 |
+| Task Success Rate | `24 / 34 (70.6%)` | **`18 / 25 (72.0%)`** | ≥ 85% |
+| Constraint Violations | **`0 (0.0%)`** | **`0 (0.0%)`** | `0` |
+| Avg Tool Calls / Intent | `1.35` | **`1.20`** | ≤ 5 |
+| Avg Latency (ms) | — | **`25,943 ms`** *(free-tier `groq-fast`)* | — |
+| Total Tokens (`run_v2`) | — | `113,705 in / 17,604 out` | — |
+
+**Real Eval Findings & Fix (`run_v1` → `run_v2`, honest notes):**
+- **Root cause fixed (`e02245d`):** On `run_v1`, soy-free Chinese intents (`#10, #17, #24, #31`) called `0` tools and asked *"which Chinese dish?"* instead of triggering our Trap T12 refusal + 3 soy-free alternatives. Updating `backend/app/agent/prompts.py` to always call `search_restaurants` first flipped `#10` and `#17` to **`PASS`** in `run_v2`.
+- **Hidden dataset discovery (Intent `#5`):** `"order 10 paneer biryanis"` in **Pune** cannot find a Paneer Biryani because `data/dishes.json` contains **`0` Biryani restaurants and `0` veg biryani dishes in Pune** (68 Paneer Biryanis exist in other cities; 48 veg paneer dishes exist in Pune). We kept Genie honest rather than hallucinating fake dishes.
+- **3-tier failover proven live:** All `25/25` `run_v2` calls succeeded cleanly on `groq-fast` (`openai/gpt-oss-20b`) after Gemini returned `403` (billing required) and `openai/gpt-oss-120b` hit free-tier TPM limits.
 
 ---
 

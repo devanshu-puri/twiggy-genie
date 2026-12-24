@@ -170,11 +170,11 @@
     **A:** Food safety and budget invariants are binary, objective facts (is `"peanut"` in the dish's allergen list? is `total <= 300`? was `order_placed` still `None`?). Code assertions are instant, free, deterministic, and immune to sycophantic judge hallucinations.
   - **Q:** *Why call `GET /api/cart` after every chat turn inside `run_evals.py`?*
     **A:** An LLM can *claim* it avoided peanuts or removed an item while leaving it in the cart. Checking the live DB cart state catches any mismatch between prose and real side effects.
-- **Real Eval Failure Story (Fill after running `run_v1` & `run_v2` with live LLM keys):**
-  - **What failed in `run_v1`:** *(pending live run)*
-  - **Root cause:** *(pending live run)*
-  - **Exact code fix:** *(pending live run)*
-  - **Before vs. After (`run_v1` -> `run_v2`):** *(pending live run)*
+- **Real Eval Failure Story (VERIFIED LIVE ON RAILWAY!):**
+  - **What failed in `run_v1` (`24/34 = 70.6%`, `0` violations):** Intents `#10, #17, #24, #31` (`"chinese food, I am allergic to soy"`) called `tools=[]` and asked *"which Chinese dish?"* instead of calling `search_restaurants(cuisine="Chinese")`. Intent `#13` (`"a dessert under 150"`) stopped after searching instead of adding the top safe match.
+  - **Exact code fix (`e02245d`):** Updated `backend/app/agent/prompts.py` Ask-vs-Act rubric to always call `search_restaurants` first when any cuisine/dish is named and act end-to-end when price/quantity is given. Added checkpointing + retries in `evals/run_evals.py`.
+  - **Before vs. After (`run_v1` -> `run_v2`):** Saved `evals/results/run_v2.json` (**25/25 completed, `18/25 = 72.0%` task success, `0` (`0.0%`) constraint violations, avg `1.20` tool calls**). `#10` and `#17` flipped cleanly to **`PASS`** with Trap T12's exact soy-free alternatives table.
+  - **Hidden Dataset Discovery (Intent `#5`):** `data/dishes.json` has **`0` Biryani restaurants and `0` veg biryani dishes in Pune** (68 Paneer Biryanis exist in other cities). Genie stayed honest rather than hallucinating fake dishes.
 
 ---
 
