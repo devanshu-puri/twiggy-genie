@@ -220,10 +220,12 @@ async def run_genie_turn(
             if placed_res.data.get("status") == "ok":
                 await _emit(on_event, "order_placed", placed_res.data)
                 reply = (
-                    f"Order **{placed_res.data.get('order_id')}** placed at "
-                    f"**{placed_res.data.get('restaurant_name')}** for **INR {placed_res.data.get('total')}**. "
-                    f"Delivering to {placed_res.data.get('delivery_address')} "
-                    f"(ETA ~{placed_res.data.get('estimated_eta_minutes')} min)."
+                    "Order confirmed!\n\n"
+                    f"- Order ID: `{placed_res.data.get('order_id')}`\n"
+                    f"- Restaurant: **{placed_res.data.get('restaurant_name')}**\n"
+                    f"- Total: **₹{placed_res.data.get('total')}** (free delivery)\n"
+                    f"- Address: {placed_res.data.get('delivery_address')}\n"
+                    f"- ETA: ~{placed_res.data.get('estimated_eta_minutes')} min"
                 )
                 await _emit(on_event, "token", {"text": reply})
                 return {
