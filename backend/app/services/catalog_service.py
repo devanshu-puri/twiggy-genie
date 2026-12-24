@@ -152,8 +152,8 @@ async def search_restaurants_with_meta(
     min_spice: int | None = None,
     max_spice: int | None = None,
     only_open: bool = True,
-    limit: int = 8,
-    max_dishes_per_restaurant: int = 5,
+    limit: int = 5,
+    max_dishes_per_restaurant: int = 3,
 ) -> SearchResultBundle:
     """Search restaurants using the single Policy Engine and return transparency metadata."""
     stmt = select(Restaurant).options(selectinload(Restaurant.dishes))
@@ -284,8 +284,8 @@ async def search_restaurants(
     min_spice: int | None = None,
     max_spice: int | None = None,
     only_open: bool = True,
-    limit: int = 8,
-    max_dishes_per_restaurant: int = 5,
+    limit: int = 5,
+    max_dishes_per_restaurant: int = 3,
 ) -> list[RestaurantSummaryResponse]:
     """Convenience wrapper returning safe restaurant summaries for REST endpoints."""
     bundle = await search_restaurants_with_meta(

@@ -14,6 +14,7 @@ from app.config import get_settings
 
 PRIMARY_MODEL_NAME = "gemini-2.5-flash"
 FALLBACK_MODEL_NAME = "openai/gpt-oss-120b"
+TERTIARY_MODEL_NAME = "openai/gpt-oss-20b"
 
 _HARD_SKIP_SIGNALS = (
     "403",
@@ -173,6 +174,22 @@ class LLMRouter:
         fallback = self._build_fallback()
         if fallback is not None:
             providers.append(("groq", FALLBACK_MODEL_NAME, fallback))
+            if self._fallback_override is None and self._groq_key:
+                from langchain_groq import ChatGroq
+
+                providers.append(
+                    (
+                        "groq-fast",
+                        TERTIARY_MODEL_NAME,
+                        ChatGroq(
+                            model=TERTIARY_MODEL_NAME,
+                            api_key=self._groq_key,
+                            temperature=0.1,
+                            max_retries=1,
+                            timeout=30,
+                        ),
+                    )
+                )
         elif primary is not None and not providers:
             providers.append(("gemini", PRIMARY_MODEL_NAME, primary))
 
@@ -203,10 +220,12 @@ class LLMRouter:
                 if any(sig in err_lower for sig in _HARD_SKIP_SIGNALS):
                     _provider_skip_until[provider_name] = time.monotonic() + _PROVIDER_COOLDOWN_SECONDS
                 has_next = idx + 1 < len(providers)
-                if has_next and (is_fallback_worthy_error(exc) or provider_name == "gemini"):
+                if has_next and (is_fallback_worthy_error(exc) or provider_name in ("gemini", "groq")):
                     continue
+                status_code = getattr(exc, "status_code", None)
+                suffix = f" ({status_code})" if status_code is not None else ""
                 raise LLMUnavailableError(
-                    f"LLM provider '{provider_name}' failed: {type(exc).__name__}."
+                    f"LLM provider '{provider_name}' failed: {type(exc).__name__}{suffix}."
                 ) from exc
 
         raise LLMUnavailableError(
