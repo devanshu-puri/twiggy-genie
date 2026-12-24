@@ -13,7 +13,16 @@ from langchain_core.messages import AIMessage, BaseMessage
 from app.config import get_settings
 
 PRIMARY_MODEL_NAME = "gemini-2.5-flash"
-FALLBACK_MODEL_NAME = "llama-3.3-70b-versatile"
+FALLBACK_MODEL_NAME = "openai/gpt-oss-120b"
+
+_HARD_SKIP_SIGNALS = (
+    "403",
+    "permission_denied",
+    "billing",
+    "not available for this project",
+)
+_PROVIDER_COOLDOWN_SECONDS = 300.0
+_provider_skip_until: dict[str, float] = {}
 
 _FALLBACK_SIGNALS = (
     "429",
@@ -157,12 +166,15 @@ class LLMRouter:
         declarations = _to_tool_declarations(tool_specs)
         providers: list[tuple[str, str, Any]] = []
 
+        now_mono = time.monotonic()
         primary = self._build_primary()
-        if primary is not None:
+        if primary is not None and now_mono >= _provider_skip_until.get("gemini", 0.0):
             providers.append(("gemini", PRIMARY_MODEL_NAME, primary))
         fallback = self._build_fallback()
         if fallback is not None:
             providers.append(("groq", FALLBACK_MODEL_NAME, fallback))
+        elif primary is not None and not providers:
+            providers.append(("gemini", PRIMARY_MODEL_NAME, primary))
 
         if not providers:
             raise LLMUnavailableError(
@@ -187,6 +199,9 @@ class LLMRouter:
                 )
             except Exception as exc:
                 last_exc = exc
+                err_lower = f"{type(exc).__name__}: {exc}".lower()
+                if any(sig in err_lower for sig in _HARD_SKIP_SIGNALS):
+                    _provider_skip_until[provider_name] = time.monotonic() + _PROVIDER_COOLDOWN_SECONDS
                 has_next = idx + 1 < len(providers)
                 if has_next and (is_fallback_worthy_error(exc) or provider_name == "gemini"):
                     continue

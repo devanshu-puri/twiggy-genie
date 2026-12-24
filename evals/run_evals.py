@@ -29,6 +29,7 @@ DEFAULT_RESULTS_DIR = REPO_ROOT / "evals" / "results"
 # Standard list-price USD estimates per 1M tokens (free-tier actual billed cost = $0.00).
 MODEL_PRICING_PER_1M: dict[str, tuple[float, float]] = {
     "gemini-2.5-flash": (0.30, 2.50),
+    "openai/gpt-oss-120b": (0.15, 0.60),
     "llama-3.3-70b-versatile": (0.59, 0.79),
 }
 
