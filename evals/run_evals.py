@@ -64,6 +64,8 @@ def parse_sse_events(body: str) -> list[tuple[str, dict[str, Any]]]:
 async def run_single_intent(
     client: httpx.AsyncClient,
     intent: dict[str, Any],
+    *,
+    max_retries: int = 2,
 ) -> dict[str, Any]:
     profile = intent.get("profile") or {}
     token_payload = {
@@ -72,19 +74,36 @@ async def run_single_intent(
         "city": profile.get("city", "Bengaluru"),
         "budget": profile.get("budget", 500),
     }
-    tok_resp = await client.post("/api/eval/token", json=token_payload)
-    tok_resp.raise_for_status()
-    token = tok_resp.json()["token"]
-    headers = {"Authorization": f"Bearer {token}"}
 
-    started = time.perf_counter()
-    chat_resp = await client.post(
-        "/api/chat/stream",
-        json={"message": intent["text"]},
-        headers=headers,
-    )
-    chat_resp.raise_for_status()
-    latency_ms = int((time.perf_counter() - started) * 1000)
+    last_exc: Exception | None = None
+    chat_resp: httpx.Response | None = None
+    headers: dict[str, str] = {}
+    latency_ms = 0
+
+    for attempt in range(max_retries + 1):
+        try:
+            tok_resp = await client.post("/api/eval/token", json=token_payload)
+            tok_resp.raise_for_status()
+            token = tok_resp.json()["token"]
+            headers = {"Authorization": f"Bearer {token}"}
+
+            started = time.perf_counter()
+            chat_resp = await client.post(
+                "/api/chat/stream",
+                json={"message": intent["text"]},
+                headers=headers,
+            )
+            chat_resp.raise_for_status()
+            latency_ms = int((time.perf_counter() - started) * 1000)
+            break
+        except (httpx.ReadError, httpx.TimeoutException, httpx.ConnectError) as exc:
+            last_exc = exc
+            if attempt < max_retries:
+                await asyncio.sleep(2.0 * (attempt + 1))
+                continue
+            raise
+
+    assert chat_resp is not None, last_exc
 
     events = parse_sse_events(chat_resp.text)
     assistant_parts: list[str] = []
@@ -206,46 +225,52 @@ async def run_suite(
     selected = all_intents[: max(1, min(limit, len(all_intents)))]
     results: list[dict[str, Any]] = []
 
-    async with httpx.AsyncClient(base_url=base_url.rstrip("/"), timeout=90.0) as client:
+    results_dir.mkdir(parents=True, exist_ok=True)
+    json_path = results_dir / f"{tag}.json"
+    md_path = results_dir / f"{tag}_summary.md"
+
+    def _write_report() -> dict[str, Any]:
+        total = len(results)
+        success_count = sum(1 for r in results if r["task_success"])
+        metrics = {
+            "total_intents": total,
+            "task_success_count": success_count,
+            "task_success_pct": round((success_count / total) * 100, 1) if total else 0.0,
+            "total_constraint_violations": sum(r["constraint_violations"] for r in results),
+            "avg_tool_calls": round(sum(r["tool_calls"] for r in results) / total, 2) if total else 0.0,
+            "avg_latency_ms": round(sum(r["latency_ms"] for r in results) / total, 1) if total else 0.0,
+            "total_input_tokens": sum(r["input_tokens"] for r in results),
+            "total_output_tokens": sum(r["output_tokens"] for r in results),
+            "total_estimated_cost_usd": round(sum(r["estimated_cost_usd"] for r in results), 6),
+        }
+        rep = {
+            "tag": tag,
+            "generated_at": datetime.now(UTC).isoformat(),
+            "base_url": base_url,
+            "metrics": metrics,
+            "results": results,
+        }
+        json_path.write_text(json.dumps(rep, indent=2), encoding="utf-8")
+        md_path.write_text(render_markdown_summary(rep), encoding="utf-8")
+        return rep
+
+    async with httpx.AsyncClient(base_url=base_url.rstrip("/"), timeout=120.0) as client:
         for idx, intent in enumerate(selected):
             row = await run_single_intent(client, intent)
             results.append(row)
+            _write_report()
             status_label = "PASS" if row["task_success"] else "FAIL"
             print(
                 f"[{idx + 1}/{len(selected)}] Intent #{row['id']:02d} -> {status_label} "
                 f"(violations={row['constraint_violations']}, tools={row['tool_calls']}, "
-                f"{row['latency_ms']}ms)"
+                f"{row['latency_ms']}ms)",
+                flush=True,
             )
             if delay_seconds > 0 and idx + 1 < len(selected):
                 await asyncio.sleep(delay_seconds)
 
-    total = len(results)
-    success_count = sum(1 for r in results if r["task_success"])
-    metrics = {
-        "total_intents": total,
-        "task_success_count": success_count,
-        "task_success_pct": round((success_count / total) * 100, 1) if total else 0.0,
-        "total_constraint_violations": sum(r["constraint_violations"] for r in results),
-        "avg_tool_calls": round(sum(r["tool_calls"] for r in results) / total, 2) if total else 0.0,
-        "avg_latency_ms": round(sum(r["latency_ms"] for r in results) / total, 1) if total else 0.0,
-        "total_input_tokens": sum(r["input_tokens"] for r in results),
-        "total_output_tokens": sum(r["output_tokens"] for r in results),
-        "total_estimated_cost_usd": round(sum(r["estimated_cost_usd"] for r in results), 6),
-    }
-    report = {
-        "tag": tag,
-        "generated_at": datetime.now(UTC).isoformat(),
-        "base_url": base_url,
-        "metrics": metrics,
-        "results": results,
-    }
-
-    results_dir.mkdir(parents=True, exist_ok=True)
-    json_path = results_dir / f"{tag}.json"
-    md_path = results_dir / f"{tag}_summary.md"
-    json_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
-    md_path.write_text(render_markdown_summary(report), encoding="utf-8")
-    print(f"\nSaved: {json_path}\nSaved: {md_path}")
+    report = _write_report()
+    print(f"\nSaved: {json_path}\nSaved: {md_path}", flush=True)
     return report
 
 
