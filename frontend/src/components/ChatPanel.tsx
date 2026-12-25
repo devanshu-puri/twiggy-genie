@@ -1,13 +1,11 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
   ArrowUp,
-  ChevronDown,
   Mic,
   MicOff,
   Square,
   Volume2,
   X,
-  Zap,
 } from "lucide-react";
 import { getLanguageOption, type LanguageCode } from "../lib/i18n";
 import {
@@ -160,45 +158,6 @@ const CONTEXT_FOLLOW_UP_CHIPS = [
   "Give me details about this dish",
   "Order this for me",
 ];
-
-function ToolTracePill({ toolTrace }: { toolTrace: ToolTraceEntry[] }) {
-  const [expanded, setExpanded] = useState(false);
-  const totalMs = toolTrace.reduce((sum, entry) => sum + (entry.latency_ms ?? 0), 0);
-  const count = toolTrace.length;
-
-  return (
-    <div className="mb-1.5">
-      <button
-        type="button"
-        onClick={() => setExpanded((open) => !open)}
-        className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-white/[0.08] bg-white/[0.04] px-2.5 py-1 text-[11px] text-[var(--text-muted)] backdrop-blur-md transition hover:border-[#FC8019]/35 hover:text-[var(--text-primary)]"
-      >
-        <Zap className="h-3 w-3 text-[#FC8019]" />
-        <span>
-          {count} MCP tool{count === 1 ? "" : "s"}
-          {totalMs > 0 ? ` · ${totalMs}ms` : ""}
-        </span>
-        <ChevronDown
-          className={`h-3 w-3 transition-transform duration-150 ${expanded ? "rotate-180" : ""}`}
-        />
-      </button>
-
-      {expanded ? (
-        <ul className="mt-1.5 flex flex-wrap gap-1.5">
-          {toolTrace.map((t, i) => (
-            <li
-              key={`${t.tool}-${i}`}
-              className="inline-flex items-center gap-1.5 rounded-full border border-white/[0.08] bg-[#090A0E]/85 px-2.5 py-0.5 text-[10.5px] text-[var(--text-muted)]"
-            >
-              <code className="text-[#FFB088]">{t.tool}</code>
-              {t.latency_ms ? <span className="font-mono">{t.latency_ms}ms</span> : null}
-            </li>
-          ))}
-        </ul>
-      ) : null}
-    </div>
-  );
-}
 
 /** Standalone 40x40px OLED 7x7 dot-matrix emblem (no pill border, no text). */
 function HeroDotMatrixIcon() {
@@ -485,10 +444,6 @@ export default function ChatPanel({
                 key={msg.id}
                 className={`flex flex-col ${msg.role === "user" ? "items-end" : "items-start"}`}
               >
-                {msg.toolTrace && msg.toolTrace.length > 0 ? (
-                  <ToolTracePill toolTrace={msg.toolTrace} />
-                ) : null}
-
                 <div
                   className={`max-w-[92%] rounded-2xl px-4 py-2.5 text-sm sm:max-w-[85%] ${
                     msg.role === "user"
