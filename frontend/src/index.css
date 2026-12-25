@@ -107,6 +107,100 @@
   background: conic-gradient(from 140deg, #fc8019, #f59e0b, #a855f7, #38bdf8, #10b981, #fc8019);
 }
 
+/* Liquid Glass / Prismatic Specular Rim (60fps Houdini @property) */
+@property --rim-angle {
+  syntax: "<angle>";
+  initial-value: 0deg;
+  inherits: false;
+}
+
+@keyframes rim-spin {
+  to {
+    --rim-angle: 360deg;
+  }
+}
+
+.prismatic-rim {
+  position: relative;
+  isolation: isolate;
+  padding: 1.5px;
+  --rim-angle: 0deg;
+  background: conic-gradient(
+    from var(--rim-angle),
+    #0a0b0e 0deg,
+    rgba(255, 255, 255, 0.06) 85deg,
+    #f59e0b 112deg,
+    #ffffff 124deg,
+    #7dd3fc 136deg,
+    #a78bfa 150deg,
+    #0a0b0e 176deg,
+    rgba(255, 255, 255, 0.06) 265deg,
+    #f59e0b 292deg,
+    #ffffff 304deg,
+    #7dd3fc 316deg,
+    #a78bfa 330deg,
+    #0a0b0e 360deg
+  );
+  animation: rim-spin 4.5s linear infinite;
+}
+
+.prismatic-rim::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  background: inherit;
+  filter: blur(4px);
+  opacity: 0.45;
+  z-index: -1;
+  pointer-events: none;
+}
+
+.prismatic-rim:hover {
+  animation-duration: 2.3s;
+}
+
+.prismatic-rim-brand {
+  background: conic-gradient(
+    from var(--rim-angle),
+    #120b07 0deg,
+    rgba(255, 255, 255, 0.08) 80deg,
+    #fc8019 108deg,
+    #fde68a 122deg,
+    #ffffff 134deg,
+    #fc8019 152deg,
+    #120b07 180deg,
+    rgba(255, 255, 255, 0.08) 260deg,
+    #fc8019 288deg,
+    #fde68a 302deg,
+    #ffffff 314deg,
+    #fc8019 332deg,
+    #120b07 360deg
+  );
+}
+
+.prismatic-rim-emerald {
+  background: conic-gradient(
+    from var(--rim-angle),
+    #07110d 0deg,
+    rgba(255, 255, 255, 0.07) 80deg,
+    #10b981 110deg,
+    #ffffff 126deg,
+    #6ee7b7 142deg,
+    #07110d 178deg,
+    rgba(255, 255, 255, 0.07) 260deg,
+    #10b981 290deg,
+    #ffffff 306deg,
+    #6ee7b7 322deg,
+    #07110d 360deg
+  );
+}
+
+.liquid-glass-surface {
+  background: radial-gradient(120% 100% at 50% 0%, #1e2028 0%, #06070a 80%);
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.12);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .oled-shimmer-text {
     animation: none;
@@ -115,5 +209,9 @@
   }
   .shimmer-bar {
     animation: none;
+  }
+  .prismatic-rim {
+    animation: none;
+    --rim-angle: 45deg;
   }
 }

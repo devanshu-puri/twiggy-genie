@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { AlertTriangle, Check, CheckCircle2, Copy, ShieldAlert, ShieldCheck, X } from "lucide-react";
 import type { TrustReceiptPayload } from "../lib/api";
+import LiquidGlassButton from "./LiquidGlassButton";
 
 interface Props {
   receipt: TrustReceiptPayload;
@@ -204,44 +205,49 @@ export default function TrustReceiptCard({
         {/* Actions */}
         <div className="mt-3.5 border-t border-dashed border-black/25 pt-3 font-sans">
           {isActive ? (
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
+            <div className="flex flex-wrap items-center gap-2">
+              <LiquidGlassButton
+                shape="pill"
+                variant="brand"
                 disabled={busy}
                 onClick={onConfirm}
-                className={`inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition disabled:opacity-50 ${
-                  needsSecondConfirm
-                    ? "bg-amber-500 text-[#111214] hover:bg-amber-400"
-                    : "bg-[#111214] text-[#f7f4ec] hover:bg-[#2a2c31]"
-                }`}
+                className="flex-1"
               >
                 <ShieldCheck className="h-3.5 w-3.5" />
                 {busy
                   ? "Placing..."
                   : needsSecondConfirm
                     ? `Confirm again (₹${receipt.total})`
-                    : `Confirm order (₹${receipt.total})`}
-              </button>
+                    : `Confirm & Place Order (₹${receipt.total})`}
+              </LiquidGlassButton>
               <button
                 type="button"
                 disabled={busy}
                 onClick={onCancel}
-                className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-black/20 bg-white/60 px-2.5 py-2 text-xs font-medium text-[#3c3a34] transition hover:bg-white"
+                className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-black/20 bg-white/60 px-3 py-2 text-xs font-medium text-[#3c3a34] transition hover:bg-white"
               >
                 <X className="h-3.5 w-3.5" />
                 Cancel
               </button>
             </div>
           ) : (
-            <div className="flex items-center justify-between text-[11px] text-[#6d695f]">
-              <span className="font-mono">*** SEALED RECEIPT ***</span>
+            <div className="flex items-center justify-between gap-2">
+              <LiquidGlassButton
+                shape="pill"
+                variant="emerald"
+                onClick={() => void handleCopyText()}
+                title="Copy plain-text receipt"
+              >
+                {copied ? <Check className="h-3.5 w-3.5" /> : <ShieldCheck className="h-3.5 w-3.5" />}
+                {copied ? "Copied!" : "Sealed & Verified"}
+              </LiquidGlassButton>
               <button
                 type="button"
                 onClick={() => void handleCopyText()}
                 className="inline-flex cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-[#3c3a34] hover:bg-black/5"
               >
-                {copied ? <Check className="h-3 w-3 text-emerald-700" /> : <Copy className="h-3 w-3" />}
-                {copied ? "Copied" : "Copy text"}
+                <Copy className="h-3 w-3" />
+                Copy text
               </button>
             </div>
           )}

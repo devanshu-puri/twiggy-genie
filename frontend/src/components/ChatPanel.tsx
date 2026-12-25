@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { Mic, MicOff, Send, Square, Volume2, Wrench, X } from "lucide-react";
+import { ArrowUp, Mic, MicOff, Sparkles, Square, Volume2, Wrench, X } from "lucide-react";
 import {
   synthesizeSpeech,
   type SearchResultCard,
@@ -8,6 +8,7 @@ import {
   type TrustReceiptPayload,
 } from "../lib/api";
 import AgentStatusPill, { type AgentPillState } from "./AgentStatusPill";
+import LiquidGlassButton from "./LiquidGlassButton";
 import LoadingSkeleton from "./LoadingSkeleton";
 import RestaurantCarousel from "./RestaurantCarousel";
 import TrustReceiptCard from "./TrustReceiptCard";
@@ -174,6 +175,7 @@ export default function ChatPanel({
 }: Props) {
   const firstName = (userName ?? "there").trim().split(/\s+/)[0] || "there";
   const [draft, setDraft] = useState("");
+  const [showSuggestMenu, setShowSuggestMenu] = useState(false);
   const [listening, setListening] = useState(false);
   const [speakingId, setSpeakingId] = useState<string | null>(null);
   const [voiceLang, setVoiceLang] = useState<"en-IN" | "hi-IN">("en-IN");
@@ -460,16 +462,39 @@ export default function ChatPanel({
             <AgentStatusPill state={agentState} label={loadingStage || undefined} compact />
           </div>
         ) : null}
-        <form onSubmit={handleSubmit} className="flex items-center gap-2">
+
+        {showSuggestMenu ? (
+          <div className="mb-2.5 flex flex-wrap gap-1.5">
+            {chipList.map((chip) => (
+              <button
+                key={chip}
+                type="button"
+                disabled={streaming}
+                onClick={() => {
+                  setShowSuggestMenu(false);
+                  onSend(chip);
+                }}
+                className="cursor-pointer rounded-full border border-white/10 bg-[#06070A] px-3 py-1 text-[11px] text-[var(--text-primary)] transition hover:border-[#FC8019]/50 hover:text-white disabled:opacity-50"
+              >
+                {chip}
+              </button>
+            ))}
+          </div>
+        ) : null}
+
+        <form
+          onSubmit={handleSubmit}
+          className="flex items-center gap-2 rounded-full border border-white/10 bg-[#06070A] px-3 py-2 shadow-2xl shadow-black/60"
+        >
           {speechSupported ? (
-            <div className="flex items-center gap-1">
+            <>
               <button
                 type="button"
                 onClick={toggleVoice}
-                className={`cursor-pointer rounded-xl border p-2.5 transition ${
+                className={`cursor-pointer rounded-full p-2 transition ${
                   listening
-                    ? "border-red-400/50 bg-red-500/20 text-red-200"
-                    : "border-white/12 bg-[#08090C] text-[var(--text-muted)] hover:text-[#FC8019]"
+                    ? "bg-red-500/20 text-red-300"
+                    : "text-[#9ca3af] hover:bg-white/5 hover:text-white"
                 }`}
                 aria-label={listening ? "Stop voice input" : "Start voice input"}
                 title={listening ? "Stop listening" : `Voice input (${voiceLang})`}
@@ -479,28 +504,46 @@ export default function ChatPanel({
               <button
                 type="button"
                 onClick={() => setVoiceLang((l) => (l === "en-IN" ? "hi-IN" : "en-IN"))}
-                className="cursor-pointer rounded-lg border border-white/10 bg-[#08090C] px-1.5 py-1 text-[10px] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                className="cursor-pointer rounded-full px-1.5 py-1 text-[10px] font-medium text-[#9ca3af] transition hover:bg-white/5 hover:text-white"
                 title="Toggle voice language"
               >
                 {voiceLang === "en-IN" ? "EN" : "HI"}
               </button>
-            </div>
+            </>
           ) : null}
+
+          <button
+            type="button"
+            onClick={() => setShowSuggestMenu((open) => !open)}
+            className={`cursor-pointer rounded-full p-2 transition ${
+              showSuggestMenu
+                ? "bg-white/10 text-[#FC8019]"
+                : "text-[#9ca3af] hover:bg-white/5 hover:text-white"
+            }`}
+            aria-label="Toggle smart suggestions"
+            title="Quick Hinglish & weather suggestions"
+          >
+            <Sparkles className="h-4 w-4" />
+          </button>
+
           <input
             type="text"
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             placeholder="Ask in English or Hinglish..."
-            className="min-w-0 flex-1 rounded-full border border-white/12 bg-[#08090C] px-4 py-2.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[#FC8019]/50 focus:outline-none"
+            className="min-w-0 flex-1 bg-transparent px-1.5 py-1.5 text-sm text-[var(--text-primary)] placeholder:text-[#6b7280] focus:outline-none"
           />
-          <button
+
+          <LiquidGlassButton
             type="submit"
+            shape="circle"
+            variant="obsidian"
             disabled={streaming || !draft.trim()}
-            className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-[#FC8019] px-4 py-2.5 text-sm font-semibold text-[#08090C] transition hover:bg-[#ff943b] disabled:opacity-45"
+            aria-label="Send message"
+            title="Send message"
           >
-            <Send className="h-4 w-4" />
-            Send
-          </button>
+            <ArrowUp className="h-4 w-4 stroke-[2.2]" />
+          </LiquidGlassButton>
         </form>
       </div>
     </section>
