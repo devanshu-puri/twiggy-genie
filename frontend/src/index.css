@@ -254,6 +254,33 @@
   );
 }
 
+.prismatic-rim-light-brand {
+  padding: 2px;
+  background: conic-gradient(
+    from var(--rim-angle),
+    rgba(252, 128, 25, 0.22) 0deg,
+    rgba(255, 255, 255, 0.55) 78deg,
+    #ff5200 106deg,
+    #fc8019 118deg,
+    #fde68a 130deg,
+    #ffffff 140deg,
+    #fc8019 156deg,
+    rgba(252, 128, 25, 0.22) 180deg,
+    rgba(255, 255, 255, 0.55) 258deg,
+    #ff5200 286deg,
+    #fc8019 298deg,
+    #fde68a 310deg,
+    #ffffff 320deg,
+    #fc8019 336deg,
+    rgba(252, 128, 25, 0.22) 360deg
+  );
+}
+
+.prismatic-rim-light-brand::before {
+  filter: blur(6px);
+  opacity: 0.6;
+}
+
 .prismatic-rim-emerald {
   background: conic-gradient(
     from var(--rim-angle),

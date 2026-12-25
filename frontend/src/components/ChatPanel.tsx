@@ -156,12 +156,14 @@ interface Props {
   confirmBusy: boolean;
   selectedContext: SelectedContext | null;
   onClearContext: () => void;
-  onSelectAskMore: (card: SearchResultCard) => void;
+  onAskMoreDish: (card: SearchResultCard, question: string) => void;
   onAddCardToCart: (card: SearchResultCard) => void;
   onSend: (text: string) => void;
   onConfirm: () => void;
   onCancelPreview: () => void;
   contextChips?: string[];
+  suggestionRow1?: string[];
+  suggestionRow2?: string[];
   mobileMiniCartBar?: ReactNode;
 }
 
@@ -305,15 +307,20 @@ export default function ChatPanel({
   confirmBusy,
   selectedContext,
   onClearContext,
-  onSelectAskMore,
+  onAskMoreDish,
   onAddCardToCart,
   onSend,
   onConfirm,
   onCancelPreview,
+  suggestionRow1,
+  suggestionRow2,
   mobileMiniCartBar,
 }: Props) {
   const firstName = (userName ?? "there").trim().split(/\s+/)[0] || "there";
   const langOpt = getLanguageOption(language);
+  const activeRow1 = suggestionRow1 && suggestionRow1.length > 0 ? suggestionRow1 : langOpt.marqueeRow1;
+  const activeRow2 = suggestionRow2 && suggestionRow2.length > 0 ? suggestionRow2 : langOpt.marqueeRow2;
+  const quickIdeas = [...activeRow1, ...activeRow2];
   const [draft, setDraft] = useState("");
   const [ideasOpen, setIdeasOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -543,7 +550,7 @@ export default function ChatPanel({
                   ideasPos.isMobile ? "left-4 right-4" : "w-80"
                 }`}
               >
-                {[...langOpt.marqueeRow1, ...langOpt.marqueeRow2].slice(0, 6).map((idea) => (
+                {quickIdeas.map((idea) => (
                   <button
                     key={idea}
                     type="button"
@@ -669,9 +676,9 @@ export default function ChatPanel({
 
               <div className="mt-7 flex w-full max-w-2xl flex-col gap-2.5 overflow-hidden [mask-image:linear-gradient(to_right,transparent,black_14%,black_86%,transparent)]">
                 <div className="marquee-track-row1 flex w-max gap-2.5">
-                  {[...langOpt.marqueeRow1, ...langOpt.marqueeRow1].map((prompt, idx) => (
+                  {[...activeRow1, ...activeRow1].map((prompt, idx) => (
                     <button
-                      key={`r1-${language}-${idx}`}
+                      key={`r1-${userCity}-${idx}`}
                       type="button"
                       onClick={() => onSend(prompt)}
                       className="shrink-0 cursor-pointer whitespace-nowrap rounded-full border border-white/[0.07] bg-white/[0.06] px-4 py-2 text-sm text-white/80 transition hover:border-[#FC8019]/40 hover:bg-white/[0.11] hover:text-white"
@@ -681,9 +688,9 @@ export default function ChatPanel({
                   ))}
                 </div>
                 <div className="marquee-track-row2 flex w-max gap-2.5">
-                  {[...langOpt.marqueeRow2, ...langOpt.marqueeRow2].map((prompt, idx) => (
+                  {[...activeRow2, ...activeRow2].map((prompt, idx) => (
                     <button
-                      key={`r2-${language}-${idx}`}
+                      key={`r2-${userCity}-${idx}`}
                       type="button"
                       onClick={() => onSend(prompt)}
                       className="shrink-0 cursor-pointer whitespace-nowrap rounded-full border border-white/[0.07] bg-white/[0.06] px-4 py-2 text-sm text-white/80 transition hover:border-[#FC8019]/40 hover:bg-white/[0.11] hover:text-white"
@@ -752,7 +759,7 @@ export default function ChatPanel({
                     <RestaurantCarousel
                       cards={msg.searchResults}
                       busy={streaming || confirmBusy}
-                      onSelectAskMore={onSelectAskMore}
+                      onAskMoreDish={onAskMoreDish}
                       onAddToCart={onAddCardToCart}
                     />
                   </div>

@@ -12,6 +12,7 @@ from app.schemas.commerce import (
     AddToCartRequest,
     CancelOrderRequest,
     CartResponse,
+    CatalogSuggestionsResponse,
     OrderResponse,
     RestaurantDetailResponse,
     RestaurantSummaryResponse,
@@ -24,6 +25,7 @@ from app.services.cart_service import (
 )
 from app.services.catalog_service import (
     CatalogError,
+    build_catalog_suggestions,
     get_restaurant_menu,
     search_restaurants,
 )
@@ -36,6 +38,14 @@ from app.services.order_service import (
 )
 
 router = APIRouter(prefix="/api", tags=["commerce"])
+
+
+@router.get("/catalog/suggestions", response_model=CatalogSuggestionsResponse)
+async def read_catalog_suggestions(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> CatalogSuggestionsResponse:
+    return await build_catalog_suggestions(db, current_user.profile)
 
 
 @router.get("/restaurants", response_model=list[RestaurantSummaryResponse])

@@ -57,6 +57,37 @@ def is_explicit_rejection(text: str) -> bool:
     return bool(_REJECTION_RE.match(text or ""))
 
 
+_ACTIONABLE_BUDGET_RE = re.compile(
+    r"\b(?:under|below|within|max|upto|up\s+to|less\s+than)\s*(?:₹|rs\.?|inr)?\s*\d{2,5}\b",
+    re.IGNORECASE,
+)
+_ACTIONABLE_ORDER_RE = re.compile(
+    r"\b(?:order|get\s+me|pack|buy|send\s+me|for\s+two|for\s+\d+)\b",
+    re.IGNORECASE,
+)
+_FOR_QTY_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5}
+
+
+def _extract_requested_qty(text: str) -> int:
+    """Infer explicit quantity for auto-staging (e.g., 'for two' -> 2, '10 paneer' -> 10)."""
+    m_for_word = re.search(r"\bfor\s+(one|two|three|four|five)\b", text or "", re.IGNORECASE)
+    if m_for_word:
+        return _FOR_QTY_WORDS[m_for_word.group(1).lower()]
+    m_for_num = re.search(r"\bfor\s+(\d{1,2})\b", text or "", re.IGNORECASE)
+    if m_for_num:
+        return max(1, min(20, int(m_for_num.group(1))))
+    m_lead_qty = re.search(r"\b(?:order|get\s+me|pack|buy)\s+(\d{1,2})\b", text or "", re.IGNORECASE)
+    if m_lead_qty:
+        return max(1, min(20, int(m_lead_qty.group(1))))
+    return 1
+
+
+def _is_actionable_order_intent(text: str) -> bool:
+    """Return True when the prompt carries clear budget/quantity/order constraints."""
+    cleaned = text or ""
+    return bool(_ACTIONABLE_BUDGET_RE.search(cleaned) or _ACTIONABLE_ORDER_RE.search(cleaned))
+
+
 @dataclass
 class AgentTurnResult:
     """Structured result persisted to ``chat_sessions``/``chat_messages`` and streamed via SSE."""
@@ -501,13 +532,128 @@ async def run_genie_turn(
     }
     final_state = await compiled.ainvoke(initial_state)
 
+    # Deterministic safety net: if the user gave actionable ordering constraints (e.g.,
+    # "a vegetarian dinner without dairy under 350" or "a dessert under 150"), is NOT in
+    # discovery-only mode, search_restaurants found valid safe matches, and the LLM stopped
+    # before staging a cart/preview, stage the #1 safe dish via real /mcp (never place_order!).
+    tool_trace = list(final_state["tool_trace"])
+    trust_receipt = final_state["trust_receipt"]
+    cnf_id = final_state["pending_confirmation_id"]
+    hv_step = final_state["pending_high_value_step"]
+    assistant_text = final_state["assistant_text"]
+    security_events = list(final_state["security_events"])
+    searched_ok = any(
+        t.get("tool") == "search_restaurants" and t.get("status") == "ok" for t in tool_trace
+    )
+    touched_cart = any(t.get("tool") in ("add_to_cart", "preview_order") for t in tool_trace)
+    if (
+        not final_state["handled_by_gate"]
+        and not discovery_only
+        and _is_actionable_order_intent(user_message)
+        and searched_ok
+        and not touched_cart
+        and trust_receipt is None
+        and final_state["search_results"]
+    ):
+        top_card = final_state["search_results"][0]
+        dish_id = top_card.get("dish_id")
+        if dish_id:
+            qty = _extract_requested_qty(user_message)
+            add_args = {"dish_id": dish_id, "quantity": qty, "mode": "set", "replace_cart": True}
+            await _emit(on_event, "loading_stage", {"label": "Putting it together"})
+            await _emit(
+                on_event,
+                "tool_call",
+                {"tool": "add_to_cart", "arguments": add_args, "source": "auto_stage"},
+            )
+            add_res = await mcp_client.call_llm_tool("add_to_cart", add_args)
+            add_payload = add_res.data
+            tool_trace.append(
+                {
+                    "tool": "add_to_cart",
+                    "arguments": add_args,
+                    "status": add_payload.get("status", "ok"),
+                    "error_code": add_payload.get("error_code"),
+                    "latency_ms": add_res.latency_ms,
+                    "source": "auto_stage",
+                    "summary": add_payload.get("message") or top_card.get("dish_name"),
+                }
+            )
+            await _emit(
+                on_event,
+                "tool_result",
+                {"tool": "add_to_cart", "latency_ms": add_res.latency_ms, "result": add_payload},
+            )
+            if add_payload.get("status") == "ok":
+                await _emit(on_event, "loading_stage", {"label": "Sealing your Trust Receipt"})
+                await _emit(
+                    on_event,
+                    "tool_call",
+                    {"tool": "preview_order", "arguments": {}, "source": "auto_stage"},
+                )
+                prev_res = await mcp_client.call_llm_tool("preview_order", {})
+                prev_payload = prev_res.data
+                tool_trace.append(
+                    {
+                        "tool": "preview_order",
+                        "arguments": {},
+                        "status": prev_payload.get("status", "ok"),
+                        "error_code": prev_payload.get("error_code"),
+                        "latency_ms": prev_res.latency_ms,
+                        "source": "auto_stage",
+                        "summary": prev_payload.get("confirmation_id")
+                        or prev_payload.get("message"),
+                    }
+                )
+                await _emit(
+                    on_event,
+                    "tool_result",
+                    {
+                        "tool": "preview_order",
+                        "latency_ms": prev_res.latency_ms,
+                        "result": prev_payload,
+                    },
+                )
+                for sec_ev in prev_payload.get("security_events") or []:
+                    security_events.append(sec_ev)
+                    await _emit(on_event, "security_intercept", sec_ev)
+                if prev_payload.get("status") == "ok":
+                    cnf_id = prev_payload.get("confirmation_id")
+                    hv_step = 1 if prev_payload.get("requires_high_value_reconfirm") else 0
+                    trust_receipt = {
+                        "confirmation_id": cnf_id,
+                        "expires_at": prev_payload.get("expires_at"),
+                        "restaurant_id": prev_payload.get("restaurant_id"),
+                        "restaurant_name": prev_payload.get("restaurant_name"),
+                        "delivery_address": prev_payload.get("delivery_address"),
+                        "items": prev_payload.get("items") or [],
+                        "subtotal": prev_payload.get("subtotal", 0),
+                        "delivery_fee": prev_payload.get("delivery_fee", 0),
+                        "total": prev_payload.get("total", 0),
+                        "estimated_eta_minutes": prev_payload.get("estimated_eta_minutes", 0),
+                        "requires_high_value_reconfirm": bool(
+                            prev_payload.get("requires_high_value_reconfirm")
+                        ),
+                        "budget_warning": prev_payload.get("budget_warning"),
+                        "trust_receipt": prev_payload.get("trust_receipt"),
+                    }
+                    await _emit(on_event, "trust_receipt", trust_receipt)
+                    extra_note = (
+                        "\n\nYour Trust Receipt for the top safe match is ready below — "
+                        "review and confirm when ready."
+                    )
+                    if hv_step == 1:
+                        extra_note += " (Over ₹2,000, so two confirmations are required.)"
+                    await _emit(on_event, "token", {"text": extra_note})
+                    assistant_text = f"{assistant_text}{extra_note}".strip()
+
     return AgentTurnResult(
-        assistant_text=final_state["assistant_text"],
-        tool_trace=final_state["tool_trace"],
-        security_events=final_state["security_events"],
-        trust_receipt=final_state["trust_receipt"],
-        pending_confirmation_id=final_state["pending_confirmation_id"],
-        pending_high_value_step=final_state["pending_high_value_step"],
+        assistant_text=assistant_text,
+        tool_trace=tool_trace,
+        security_events=security_events,
+        trust_receipt=trust_receipt,
+        pending_confirmation_id=cnf_id,
+        pending_high_value_step=hv_step,
         order_placed=final_state["order_placed"],
         search_results=final_state["search_results"],
         quick_replies=final_state["quick_replies"],

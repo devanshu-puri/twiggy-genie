@@ -105,7 +105,14 @@ export interface Order {
   can_cancel: boolean;
   placed_at: string;
   cancelled_at: string | null;
-  items: { dish_id: string; name: string; unit_price: number; quantity: number; line_total: number }[];
+  items: {
+    dish_id: string;
+    name: string;
+    dish_name?: string;
+    unit_price: number;
+    quantity: number;
+    line_total: number;
+  }[];
   timeline: LifecycleEvent[];
 }
 
@@ -472,6 +479,75 @@ export function fetchBreakItScenarios(): Promise<BreakItScenario[]> {
 
 export function runBreakItScenario(id: string): Promise<BreakItResult> {
   return apiJson<BreakItResult>(`/api/break-it/run/${id}`, { method: "POST" });
+}
+
+export interface CatalogSuggestions {
+  city: string;
+  diet: DietType;
+  row1: string[];
+  row2: string[];
+}
+
+export function fetchCatalogSuggestions(token: string): Promise<CatalogSuggestions> {
+  return apiJson<CatalogSuggestions>("/api/catalog/suggestions", { method: "GET" }, token);
+}
+
+const CITY_FALLBACK_META: Record<
+  string,
+  { topRestaurant: string; row2First: string }
+> = {
+  Bengaluru: {
+    topRestaurant: "Chaat Hub 1",
+    row2First: "Top-rated desserts under ₹350",
+  },
+  Mumbai: {
+    topRestaurant: "Masala Cafe 68",
+    row2First: "Late-night open street food under ₹350",
+  },
+  Delhi: {
+    topRestaurant: "Dragon Express 9",
+    row2First: "Top-rated seafood under ₹350",
+  },
+  Hyderabad: {
+    topRestaurant: "Sweet Express 40",
+    row2First: "Late-night open seafood under ₹350",
+  },
+  Chennai: {
+    topRestaurant: "Masala Junction 18",
+    row2First: "Late-night open healthy under ₹350",
+  },
+  Pune: {
+    topRestaurant: "Coastal Point 47",
+    row2First: "Top-rated north indian under ₹350",
+  },
+};
+
+export function getCityFallbackSuggestions(city: string, diet: DietType): CatalogSuggestions {
+  const meta = CITY_FALLBACK_META[city] ?? CITY_FALLBACK_META.Bengaluru;
+  const dietLabel =
+    diet === "jain" ? "Jain" : diet === "nonveg" ? "non-veg" : diet;
+  const sampleDish =
+    diet === "nonveg"
+      ? "Butter Chicken"
+      : diet === "jain"
+        ? "Idli Sambar"
+        : "Kadai Paneer";
+  return {
+    city,
+    diet,
+    row1: [
+      `What to order at ${meta.topRestaurant}`,
+      `${sampleDish} under ₹400 nearby`,
+      `Spicy ${dietLabel} under ₹300 in 30 min`,
+      "Kuch teekha mangao ₹300 ke andar",
+    ],
+    row2: [
+      meta.row2First,
+      "Something nice",
+      "Light Jain lunch under ₹350",
+      `Order 10 ${sampleDish} for the office`,
+    ],
+  };
 }
 
 export interface ContextSuggestions {

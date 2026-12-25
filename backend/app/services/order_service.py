@@ -58,6 +58,7 @@ def _order_to_response(order: Order, restaurant_name: str) -> OrderResponse:
         OrderItemResponse(
             dish_id=item.dish_id,
             name=item.dish_name_snapshot,
+            dish_name=item.dish_name_snapshot,
             unit_price=item.unit_price,
             quantity=item.quantity,
             line_total=item.unit_price * item.quantity,

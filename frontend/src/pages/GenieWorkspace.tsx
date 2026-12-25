@@ -6,15 +6,18 @@ import {
   confirmPendingOrder,
   deleteChatSession,
   fetchCart,
+  fetchCatalogSuggestions,
   fetchChatSession,
   fetchChatSessions,
   fetchContextSuggestions,
   fetchOrders,
+  getCityFallbackSuggestions,
   mutateCartItem,
   streamChat,
   streamOrderStatus,
   updateProfile,
   type Cart,
+  type CatalogSuggestions,
   type ChatSessionDetail,
   type ChatSessionSummary,
   type ContextSuggestions,
@@ -70,6 +73,8 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
   const [confirmBusy, setConfirmBusy] = useState(false);
   const [cartBusy, setCartBusy] = useState(false);
   const [cart, setCart] = useState<Cart>(EMPTY_CART);
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [reorderingOrderId, setReorderingOrderId] = useState<string | null>(null);
   const [activeOrder, setActiveOrder] = useState<Order | null>(null);
   const [traces, setTraces] = useState<ToolTraceEntry[]>([]);
   const [securityEvents, setSecurityEvents] = useState<SecurityInterceptEvent[]>([]);
@@ -77,6 +82,9 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
   const [pendingHighValueStep, setPendingHighValueStep] = useState(0);
   const [showProfile, setShowProfile] = useState(false);
   const [contextInfo, setContextInfo] = useState<ContextSuggestions | null>(null);
+  const [catalogSuggestions, setCatalogSuggestions] = useState<CatalogSuggestions>(() =>
+    getCityFallbackSuggestions(auth.user.profile.city, auth.user.profile.diet),
+  );
   const [language, setLanguage] = useState<LanguageCode>(() => loadStoredLanguage());
   const [chatSessions, setChatSessions] = useState<ChatSessionSummary[]>([]);
   const orderStreamAbort = useRef<AbortController | null>(null);
@@ -238,14 +246,13 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
 
   const refreshCartAndOrders = useCallback(async () => {
     try {
-      const [nextCart, orders] = await Promise.all([
+      const [nextCart, nextOrders] = await Promise.all([
         fetchCart(auth.token),
         fetchOrders(auth.token),
       ]);
       setCart(nextCart);
-      if (orders.length > 0) {
-        setActiveOrder(orders[0]);
-      }
+      setOrders(nextOrders);
+      setActiveOrder(nextOrders[0] ?? null);
     } catch (err) {
       if (err instanceof AuthExpiredError) {
         onSignOut();
@@ -256,6 +263,29 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
   useEffect(() => {
     void refreshCartAndOrders();
   }, [refreshCartAndOrders]);
+
+  const allergensKey = [...auth.user.profile.allergens].sort().join(",");
+
+  useEffect(() => {
+    let cancelled = false;
+    setCatalogSuggestions(
+      getCityFallbackSuggestions(auth.user.profile.city, auth.user.profile.diet),
+    );
+    fetchCatalogSuggestions(auth.token)
+      .then((data) => {
+        if (!cancelled && data.row1.length > 0 && data.row2.length > 0) {
+          setCatalogSuggestions(data);
+        }
+      })
+      .catch((err) => {
+        if (err instanceof AuthExpiredError) {
+          onSignOut();
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [auth.token, auth.user.profile.city, auth.user.profile.diet, allergensKey, onSignOut]);
 
   useEffect(() => {
     fetchContextSuggestions(auth.user.profile.city)
@@ -451,14 +481,14 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
     }
   }, [sessionStorageKey]);
 
-  const handleSelectAskMore = useCallback((card: SearchResultCard) => {
-    setSelectedContext({
-      restaurant_id: card.restaurant_id,
-      restaurant_name: card.restaurant_name,
-      dish_id: card.dish_id,
-      dish_name: card.dish_name,
-    });
-  }, []);
+  const handleAskMoreDish = useCallback(
+    (card: SearchResultCard, question: string) => {
+      void handleSend(
+        `About ${card.dish_name} at ${card.restaurant_name}: ${question}`,
+      );
+    },
+    [handleSend],
+  );
 
   const handleAddCardToCart = useCallback(
     async (card: SearchResultCard) => {
@@ -544,7 +574,54 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
     try {
       const updated = await cancelOrderById(auth.token, orderId);
       setActiveOrder(updated);
+      await refreshCartAndOrders();
     } finally {
+      setCartBusy(false);
+    }
+  };
+
+  const handleReorderOrder = async (order: Order) => {
+    if (!order.items.length) return;
+    setReorderingOrderId(order.order_id);
+    setCartBusy(true);
+    try {
+      let updatedCart: Cart | null = null;
+      for (let idx = 0; idx < order.items.length; idx += 1) {
+        const item = order.items[idx];
+        updatedCart = await mutateCartItem(auth.token, {
+          dish_id: item.dish_id,
+          quantity: item.quantity,
+          mode: idx === 0 ? "set" : "add",
+          replace_cart: idx === 0,
+        });
+      }
+      if (updatedCart) {
+        setCart(updatedCart);
+      } else {
+        await refreshCartAndOrders();
+      }
+      setMobileSheet(null);
+      await handleSend("Preview my cart and show the Trust Receipt");
+    } catch (err) {
+      if (err instanceof AuthExpiredError) {
+        onSignOut();
+        return;
+      }
+      await refreshCartAndOrders();
+      setMobileSheet(null);
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `e-${Date.now()}`,
+          role: "assistant",
+          content:
+            err instanceof Error
+              ? `Could not reorder safely: ${err.message}`
+              : "Could not reorder safely right now.",
+        },
+      ]);
+    } finally {
+      setReorderingOrderId(null);
       setCartBusy(false);
     }
   };
@@ -665,12 +742,14 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
             confirmBusy={confirmBusy}
             selectedContext={selectedContext}
             onClearContext={() => setSelectedContext(null)}
-            onSelectAskMore={handleSelectAskMore}
+            onAskMoreDish={handleAskMoreDish}
             onAddCardToCart={(card) => void handleAddCardToCart(card)}
             onSend={(text) => void handleSend(text)}
             onConfirm={() => void handleConfirmAction("confirm_order")}
             onCancelPreview={() => void handleConfirmAction("cancel_preview")}
             contextChips={bentoPrompts}
+            suggestionRow1={catalogSuggestions.row1}
+            suggestionRow2={catalogSuggestions.row2}
             mobileMiniCartBar={miniCartBar}
           />
         </div>
@@ -680,11 +759,14 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
           <CartDrawer
             cart={cart}
             activeOrder={activeOrder}
+            orders={orders}
             profile={profile}
             busy={cartBusy}
+            reorderingOrderId={reorderingOrderId}
             onUpdateQty={(dishId, qty) => void handleUpdateQty(dishId, qty)}
             onPreviewInChat={() => void handleSend("Preview my cart and show the Trust Receipt")}
             onCancelOrder={(orderId) => void handleCancelOrder(orderId)}
+            onReorderOrder={(order) => void handleReorderOrder(order)}
           />
           <McpWiretapHud
             traces={traces}
@@ -722,14 +804,17 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
                 <CartDrawer
                   cart={cart}
                   activeOrder={activeOrder}
+                  orders={orders}
                   profile={profile}
                   busy={cartBusy}
+                  reorderingOrderId={reorderingOrderId}
                   onUpdateQty={(dishId, qty) => void handleUpdateQty(dishId, qty)}
                   onPreviewInChat={() => {
                     setMobileSheet(null);
                     void handleSend("Preview my cart and show the Trust Receipt");
                   }}
                   onCancelOrder={(orderId) => void handleCancelOrder(orderId)}
+                  onReorderOrder={(order) => void handleReorderOrder(order)}
                 />
               ) : (
                 <McpWiretapHud

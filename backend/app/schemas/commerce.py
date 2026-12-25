@@ -91,6 +91,7 @@ class CartResponse(BaseModel):
 class OrderItemResponse(BaseModel):
     dish_id: str
     name: str
+    dish_name: str
     unit_price: int
     quantity: int
     line_total: int
@@ -122,3 +123,10 @@ class OrderResponse(BaseModel):
 
 class CancelOrderRequest(BaseModel):
     reason: str | None = Field(default=None, max_length=255)
+
+
+class CatalogSuggestionsResponse(BaseModel):
+    city: str
+    diet: str
+    row1: list[str]
+    row2: list[str]

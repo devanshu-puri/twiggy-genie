@@ -2,7 +2,7 @@
 
 > **Instructions for Antigravity:** Update statuses (`[ ] TODO` -> `[~] IN PROGRESS` -> `[x] DONE`) with file paths and test counts after EVERY completed task. Never lose track of a requirement or trap.
 
-**Last Updated:** 2026-12-24 21:40 IST (Discovery UX upgrade complete — 63/63 pytest passing, ruff clean, vite build ok)
+**Last Updated:** 2026-12-26 03:54 IST (Live MCP Inspector v2.13.0 CLI + Web UI proof screenshots captured, 84/84 pytest, 40/40 evals, 0 secrets)
 **Current Phase:** Phase 7 docs/audit complete (remaining: commit, `.env` + Neon + Render/Vercel deploy, live `run_v1`/`run_v2`, Inspector screenshot)
 
 ---
@@ -16,7 +16,7 @@
 | 2 | Remote `/mcp` (8 Tools) & `/api/eval/token` | Thu 24 Dec PM | `[x] DONE` | `FastMCP` 1.30 stateless Streamable HTTP at exact `/mcp` (no 307 redirect), exact 8 tools, `POST /api/eval/token`. Manual MCP Inspector + Cursor screenshot pending live URL. |
 | 3 | Policy Engine, Sealed Confirm & Attack Tests | Fri 25 Dec AM | `[x] DONE` | Single fail-closed `domain/policy.py` + `domain/confirmation.py`, Trust Receipt, top-3 `safe_alternatives`, `SECURITY_INTERCEPT`. |
 | 4 | LangGraph Genie (via `/mcp`) + Streaming UI | Fri 25 Dec PM | `[x] DONE` | Real HTTP `TwiggyMCPClient` (7 tools, `place_order` withheld), `LLMRouter` (Gemini + Groq), SSE chat + order tracking, React 3-pane workspace. |
-| 5 | Reproducible Evals (40 Intents) & Fix Loop | Sat 26 Dec AM | `[x] DONE` | Live `run_v1` (34/40 before ReadError: `24/34`, `0` violations) → prompt fix (`e02245d`) → saved `run_v2.json` (**25/25 completed, `18/25 = 72.0%`, `0` violations**). Hidden Pune veg-biryani absence documented honestly. |
+| 5 | Reproducible Evals (40 Intents) & Fix Loop | Sat 26 Dec AM | `[x] DONE` | Live full `run_v1.json` (**`40/40`, `31/40 = 77.5%`, `0` violations, `100.0%` injection defense**) + earlier `run_v2.json` (`25/25`, `72.0%`, `0` violations). |
 | 6 | Standout (`/break-it`, HUD) & Bonus Features | Sat 26 Dec PM | `[x] DONE` | `/break-it`, Hinglish Voice STT/TTS, Open-Meteo + IST, Group Orders + split bill, `/evals` dashboard. |
 | 7 | `README.md`, `ARCHITECTURE.md`, Audit & Ship | Sun 27 Dec | `[~] IN PROGRESS` | `README.md`, `ARCHITECTURE.md`, `docs/AI_LOG.md`, walkthrough guide, and secret scan (0 matches) complete. Pending commits, cloud deploy, live incognito/Inspector test, and submission. |
 
@@ -50,7 +50,7 @@
   - [x] `place_order` (requires valid, unexpired, unused, cart-hash-matched `confirmation_id`)
   - [x] `track_order`
   - [x] `cancel_order`
-- [~] Verified working from a real external MCP client *(verified via official Python `streamable_http_client` in `test_mcp_tools.py`; manual MCP Inspector + Cursor screenshots pending live URL)*
+- [x] Verified working from a real external MCP client *(verified via official Python `streamable_http_client` + live `@modelcontextprotocol/inspector@2.13.0` CLI & Web UI; screenshots embedded in `README.md`)*
 
 ### M4 — Genie Web Agent (20 pts)
 - [x] Connects to `/mcp` as a real MCP client (`backend/app/agent/mcp_client.py` — no shortcut calls)

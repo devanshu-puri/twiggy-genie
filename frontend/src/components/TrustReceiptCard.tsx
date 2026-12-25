@@ -212,12 +212,12 @@ export default function TrustReceiptCard({
             <div className="flex flex-wrap items-center gap-2">
               <LiquidGlassButton
                 shape="pill"
-                variant="brand"
+                variant="light-brand"
                 disabled={busy}
                 onClick={onConfirm}
                 className="flex-1"
               >
-                <ShieldCheck className="h-3.5 w-3.5" />
+                <ShieldCheck className="h-3.5 w-3.5 text-[#0B0C10]" />
                 {busy
                   ? "Placing..."
                   : needsSecondConfirm
@@ -228,7 +228,7 @@ export default function TrustReceiptCard({
                 type="button"
                 disabled={busy}
                 onClick={onCancel}
-                className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-black/20 bg-white/60 px-3 py-2 text-xs font-medium text-[#3c3a34] transition hover:bg-white"
+                className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-black/20 bg-[#FDFBF7] px-3 py-2 text-xs font-medium text-[#3c3a34] transition hover:bg-white disabled:opacity-50"
               >
                 <X className="h-3.5 w-3.5" />
                 Cancel

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import random
 import time
 from collections import defaultdict, deque
 from collections.abc import Sequence
@@ -31,6 +33,7 @@ _FALLBACK_SIGNALS = (
     "504",
     "rate limit",
     "rate_limit",
+    "ratelimit",
     "resource_exhausted",
     "resourceexhausted",
     "quota",
@@ -38,7 +41,12 @@ _FALLBACK_SIGNALS = (
     "timed out",
     "overloaded",
     "unavailable",
+    "tool_use_failed",
+    "failed to call a function",
+    "badrequesterror",
 )
+_RATE_LIMIT_SIGNALS = ("429", "rate limit", "rate_limit", "ratelimit", "resource_exhausted")
+_TOOL_400_SIGNALS = ("badrequesterror", "tool_use_failed", "failed to call a function", "400")
 
 
 class LLMUnavailableError(RuntimeError):
@@ -119,6 +127,8 @@ class LLMRouter:
         fallback_llm: Any | None = None,
         gemini_api_key: str | None = None,
         groq_api_key: str | None = None,
+        max_retries_per_provider: int = 2,
+        retry_base_delay: float = 0.8,
     ) -> None:
         settings = get_settings()
         self._gemini_key = (
@@ -127,6 +137,8 @@ class LLMRouter:
         self._groq_key = groq_api_key if groq_api_key is not None else settings.groq_api_key.strip()
         self._primary_override = primary_llm
         self._fallback_override = fallback_llm
+        self._max_retries = max(0, max_retries_per_provider)
+        self._retry_base_delay = max(0.0, retry_base_delay)
 
     def _build_primary(self) -> Any | None:
         if self._primary_override is not None:
@@ -200,33 +212,57 @@ class LLMRouter:
 
         last_exc: Exception | None = None
         for idx, (provider_name, model_name, llm) in enumerate(providers):
-            try:
-                bound = llm.bind_tools(declarations) if declarations and hasattr(llm, "bind_tools") else llm
-                response = await bound.ainvoke(list(messages))
-                if not isinstance(response, AIMessage):
-                    response = AIMessage(content=str(response))
-                in_tok, out_tok = _extract_tokens(response)
-                return LLMCallResult(
-                    message=response,
-                    provider=provider_name,
-                    model=model_name,
-                    input_tokens=in_tok,
-                    output_tokens=out_tok,
-                    used_fallback=idx > 0,
-                )
-            except Exception as exc:
-                last_exc = exc
-                err_lower = f"{type(exc).__name__}: {exc}".lower()
-                if any(sig in err_lower for sig in _HARD_SKIP_SIGNALS):
-                    _provider_skip_until[provider_name] = time.monotonic() + _PROVIDER_COOLDOWN_SECONDS
-                has_next = idx + 1 < len(providers)
-                if has_next and (is_fallback_worthy_error(exc) or provider_name in ("gemini", "groq")):
-                    continue
-                status_code = getattr(exc, "status_code", None)
-                suffix = f" ({status_code})" if status_code is not None else ""
-                raise LLMUnavailableError(
-                    f"LLM provider '{provider_name}' failed: {type(exc).__name__}{suffix}."
-                ) from exc
+            bound = llm.bind_tools(declarations) if declarations and hasattr(llm, "bind_tools") else llm
+            for attempt in range(self._max_retries + 1):
+                try:
+                    response = await bound.ainvoke(list(messages))
+                    if not isinstance(response, AIMessage):
+                        response = AIMessage(content=str(response))
+                    in_tok, out_tok = _extract_tokens(response)
+                    return LLMCallResult(
+                        message=response,
+                        provider=provider_name,
+                        model=model_name,
+                        input_tokens=in_tok,
+                        output_tokens=out_tok,
+                        used_fallback=idx > 0,
+                    )
+                except Exception as exc:
+                    last_exc = exc
+                    err_lower = f"{type(exc).__name__}: {exc}".lower()
+                    if any(sig in err_lower for sig in _HARD_SKIP_SIGNALS):
+                        _provider_skip_until[provider_name] = time.monotonic() + _PROVIDER_COOLDOWN_SECONDS
+                        break
+
+                    has_next = idx + 1 < len(providers)
+                    status_code = getattr(exc, "status_code", None)
+                    is_rate_limit = status_code == 429 or any(
+                        sig in err_lower for sig in _RATE_LIMIT_SIGNALS
+                    )
+                    is_tool_400 = status_code == 400 or any(
+                        sig in err_lower for sig in _TOOL_400_SIGNALS
+                    )
+                    # Fail over immediately across providers when a fallback exists (fast recovery);
+                    # apply bounded jittered retries on the final provider or Groq tool-call 400s.
+                    if has_next and (is_rate_limit or (is_fallback_worthy_error(exc) and not is_tool_400)):
+                        break
+                    can_retry = attempt < self._max_retries and (
+                        (is_rate_limit and not has_next) or (is_tool_400 and attempt == 0)
+                    )
+                    if can_retry:
+                        delay = self._retry_base_delay * (2**attempt) + random.uniform(0.1, 0.4)
+                        await asyncio.sleep(min(delay, 3.5))
+                        continue
+
+                    if has_next and (
+                        is_fallback_worthy_error(exc) or provider_name in ("gemini", "groq")
+                    ):
+                        break
+
+                    suffix = f" ({status_code})" if status_code is not None else ""
+                    raise LLMUnavailableError(
+                        f"LLM provider '{provider_name}' failed: {type(exc).__name__}{suffix}."
+                    ) from exc
 
         raise LLMUnavailableError(
             f"All LLM providers failed (last error: {type(last_exc).__name__})."

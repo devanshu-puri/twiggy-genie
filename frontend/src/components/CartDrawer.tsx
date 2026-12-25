@@ -1,210 +1,381 @@
-import { Clock, Minus, Plus, ShieldCheck, ShoppingBag, Trash2, XCircle } from "lucide-react";
+import { useState } from "react";
+import {
+  Clock,
+  Minus,
+  Plus,
+  ReceiptText,
+  RotateCcw,
+  ShieldCheck,
+  ShoppingBag,
+  Trash2,
+  XCircle,
+} from "lucide-react";
 import type { Cart, Order, UserProfile } from "../lib/api";
 
 interface Props {
   cart: Cart;
   activeOrder: Order | null;
+  orders?: Order[];
   profile?: UserProfile;
   busy: boolean;
+  reorderingOrderId?: string | null;
   onUpdateQty: (dishId: string, quantity: number) => void;
   onPreviewInChat: () => void;
   onCancelOrder: (orderId: string) => void;
+  onReorderOrder?: (order: Order) => void;
+}
+
+function formatOrderTimestamp(iso: string): string {
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return "";
+  const now = new Date();
+  const timeStr = dt.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const sameDay =
+    dt.getFullYear() === now.getFullYear() &&
+    dt.getMonth() === now.getMonth() &&
+    dt.getDate() === now.getDate();
+  if (sameDay) return `Today, ${timeStr}`;
+  const dateStr = dt.toLocaleDateString([], { month: "short", day: "numeric" });
+  return `${dateStr}, ${timeStr}`;
+}
+
+function statusPillClasses(status: string): string {
+  if (status === "DELIVERED") {
+    return "border-emerald-400/30 bg-emerald-500/15 text-emerald-300";
+  }
+  if (status === "CANCELLED") {
+    return "border-red-400/25 bg-red-500/12 text-red-300/90";
+  }
+  return "border-[#FC8019]/35 bg-[#FC8019]/15 text-[#FFD1B3]";
 }
 
 export default function CartDrawer({
   cart,
   activeOrder,
+  orders = [],
   profile,
   busy,
+  reorderingOrderId = null,
   onUpdateQty,
   onPreviewInChat,
   onCancelOrder,
+  onReorderOrder,
 }: Props) {
+  const [tab, setTab] = useState<"cart" | "orders">("cart");
   const itemCount = cart.items.reduce((sum, i) => sum + i.quantity, 0);
 
   return (
     <div className="glass-panel flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl p-4">
-      <div className="flex shrink-0 items-center justify-between border-b border-white/[0.08] pb-3">
-        <h2 className="flex items-center gap-2 text-sm font-semibold tracking-tight text-white">
-          <ShoppingBag className="h-4 w-4 text-[#FC8019]" />
-          Live cart
-        </h2>
-        {itemCount > 0 ? (
-          <span className="font-mono text-xs tabular-nums text-[var(--text-muted)]">
-            {itemCount} {itemCount === 1 ? "item" : "items"}
-          </span>
-        ) : null}
+      <div className="shrink-0 border-b border-white/[0.08] pb-3">
+        <div
+          className="grid grid-cols-2 gap-1 rounded-xl border border-white/[0.07] bg-black/30 p-1"
+          role="tablist"
+          aria-label="Cart and order history"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "cart"}
+            onClick={() => setTab("cart")}
+            className={`inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
+              tab === "cart"
+                ? "bg-white/[0.10] text-white shadow-sm"
+                : "text-[var(--text-muted)] hover:text-white"
+            }`}
+          >
+            <ShoppingBag className="h-3.5 w-3.5 text-[#FC8019]" />
+            <span>Cart &amp; Live</span>
+            {itemCount > 0 ? (
+              <span className="rounded-full bg-[#FC8019]/25 px-1.5 font-mono text-[10px] tabular-nums text-[#FFD1B3]">
+                {itemCount}
+              </span>
+            ) : null}
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "orders"}
+            onClick={() => setTab("orders")}
+            className={`inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
+              tab === "orders"
+                ? "bg-white/[0.10] text-white shadow-sm"
+                : "text-[var(--text-muted)] hover:text-white"
+            }`}
+          >
+            <ReceiptText className="h-3.5 w-3.5 text-[#FFB088]" />
+            <span>Orders ({orders.length})</span>
+          </button>
+        </div>
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto pt-3">
-        {cart.items.length === 0 ? (
-          <div className="flex h-full flex-col justify-between gap-4">
-            <div className="my-auto py-4 text-center">
-              <div className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-full border border-white/[0.08] bg-white/[0.04] text-[#FC8019]">
-                <ShoppingBag className="h-4 w-4" />
-              </div>
-              <p className="text-sm font-medium text-white">Your cart is empty</p>
-              <p className="mx-auto mt-1 max-w-[230px] text-xs leading-relaxed text-[var(--text-muted)]">
-                Ask Genie to compare dishes, then pick one to build a verified Trust Receipt.
-              </p>
-            </div>
+        {tab === "cart" ? (
+          <>
+            {cart.items.length === 0 ? (
+              <div className="flex h-full flex-col justify-between gap-4">
+                <div className="my-auto py-4 text-center">
+                  <div className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-full border border-white/[0.08] bg-white/[0.04] text-[#FC8019]">
+                    <ShoppingBag className="h-4 w-4" />
+                  </div>
+                  <p className="text-sm font-medium text-white">Your cart is empty</p>
+                  <p className="mx-auto mt-1 max-w-[230px] text-xs leading-relaxed text-[var(--text-muted)]">
+                    Ask Genie to compare dishes, then pick one to build a verified Trust Receipt.
+                  </p>
+                </div>
 
-            {profile ? (
-              <div className="rounded-xl border border-emerald-400/20 bg-emerald-500/[0.06] p-3">
-                <p className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold text-emerald-300">
-                  <ShieldCheck className="h-3.5 w-3.5" />
-                  Safety guardrails active
-                </p>
-                <div className="flex flex-wrap gap-1.5">
-                  <span className="rounded-full border border-white/[0.08] bg-black/30 px-2.5 py-0.5 text-[11px] text-white/80">
-                    {profile.city}
-                  </span>
-                  <span className="rounded-full border border-emerald-400/25 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] capitalize text-emerald-200">
-                    {profile.diet}
-                  </span>
-                  {profile.allergens.map((allergen) => (
-                    <span
-                      key={allergen}
-                      className="rounded-full border border-red-400/25 bg-red-500/10 px-2.5 py-0.5 text-[11px] text-red-200"
+                {profile ? (
+                  <div className="rounded-xl border border-emerald-400/20 bg-emerald-500/[0.06] p-3">
+                    <p className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold text-emerald-300">
+                      <ShieldCheck className="h-3.5 w-3.5" />
+                      Safety guardrails active
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      <span className="rounded-full border border-white/[0.08] bg-black/30 px-2.5 py-0.5 text-[11px] text-white/80">
+                        {profile.city}
+                      </span>
+                      <span className="rounded-full border border-emerald-400/25 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] capitalize text-emerald-200">
+                        {profile.diet}
+                      </span>
+                      {profile.allergens.map((allergen) => (
+                        <span
+                          key={allergen}
+                          className="rounded-full border border-red-400/25 bg-red-500/10 px-2.5 py-0.5 text-[11px] text-red-200"
+                        >
+                          no {allergen.replace("_", " ")}
+                        </span>
+                      ))}
+                      <span className="rounded-full border border-white/[0.08] bg-black/30 px-2.5 py-0.5 font-mono text-[11px] tabular-nums text-white/80">
+                        ≤ ₹{profile.default_budget}
+                      </span>
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <div>
+                  <p className="text-xs font-semibold text-white">{cart.restaurant_name}</p>
+                  <p className="mt-0.5 flex items-center gap-1 text-[11px] text-[var(--text-muted)]">
+                    <Clock className="h-3 w-3 text-[#FC8019]" />
+                    <span className="font-mono tabular-nums">
+                      ETA ~{cart.estimated_eta_minutes} min
+                    </span>{" "}
+                    · free delivery
+                  </p>
+                </div>
+
+                <ul className="space-y-2">
+                  {cart.items.map((item) => (
+                    <li
+                      key={item.dish_id}
+                      className="flex items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-black/25 p-2.5"
                     >
-                      no {allergen.replace("_", " ")}
-                    </span>
+                      <div className="min-w-0">
+                        <p className="truncate text-xs font-medium text-white">{item.name}</p>
+                        <p className="font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
+                          ₹{item.unit_price} · {item.dish_id}
+                        </p>
+                      </div>
+
+                      <div className="flex shrink-0 items-center gap-1">
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => onUpdateQty(item.dish_id, item.quantity - 1)}
+                          className="cursor-pointer rounded-md border border-white/10 p-1 text-[var(--text-muted)] hover:bg-white/10 hover:text-white"
+                          aria-label={`Decrease quantity of ${item.name}`}
+                        >
+                          {item.quantity === 1 ? (
+                            <Trash2 className="h-3 w-3 text-red-400" />
+                          ) : (
+                            <Minus className="h-3 w-3" />
+                          )}
+                        </button>
+                        <span className="w-5 text-center font-mono text-xs font-semibold tabular-nums text-white">
+                          {item.quantity}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => onUpdateQty(item.dish_id, item.quantity + 1)}
+                          className="cursor-pointer rounded-md border border-white/10 p-1 text-[var(--text-muted)] hover:bg-white/10 hover:text-white"
+                          aria-label={`Increase quantity of ${item.name}`}
+                        >
+                          <Plus className="h-3 w-3" />
+                        </button>
+                      </div>
+                    </li>
                   ))}
-                  <span className="rounded-full border border-white/[0.08] bg-black/30 px-2.5 py-0.5 font-mono text-[11px] tabular-nums text-white/80">
-                    ≤ ₹{profile.default_budget}
+                </ul>
+
+                {cart.budget_warning ? (
+                  <p className="rounded-lg border border-[#FC8019]/35 bg-[#FC8019]/10 px-2.5 py-1.5 text-[11px] text-[#FFD1B3]">
+                    {cart.budget_warning}
+                  </p>
+                ) : null}
+
+                <div className="flex items-center justify-between border-t border-white/[0.08] pt-3 text-sm font-semibold">
+                  <span className="text-[var(--text-muted)]">Total</span>
+                  <span className="font-mono text-base tabular-nums text-[#FC8019]">
+                    ₹{cart.total}
                   </span>
                 </div>
+
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={onPreviewInChat}
+                  className="w-full cursor-pointer rounded-full bg-gradient-to-r from-[#FF5200] to-[#FC8019] px-3 py-2.5 text-xs font-semibold text-white shadow-[0_8px_22px_-10px_rgba(255,82,0,0.7)] transition hover:brightness-110 disabled:opacity-50"
+                >
+                  Preview Trust Receipt
+                </button>
+              </div>
+            )}
+
+            {activeOrder ? (
+              <div className="mt-4 border-t border-white/[0.08] pt-4">
+                <div className="flex items-center justify-between pb-2">
+                  <h3 className="text-xs font-semibold tracking-tight text-white">
+                    Live order tracker
+                  </h3>
+                  <span
+                    className={`rounded-full border px-2.5 py-0.5 text-[10.5px] font-medium ${statusPillClasses(activeOrder.status)}`}
+                  >
+                    {activeOrder.status.replace(/_/g, " ")}
+                  </span>
+                </div>
+
+                <p className="font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
+                  {activeOrder.order_id} · {activeOrder.restaurant_name} · ₹{activeOrder.total}
+                </p>
+
+                <ol className="mt-2.5 space-y-1.5">
+                  {activeOrder.timeline.map((step) => (
+                    <li key={step.status} className="flex items-center gap-2.5 text-[11px]">
+                      <span
+                        className={`h-2 w-2 rounded-full ${
+                          step.state === "completed"
+                            ? "bg-emerald-400"
+                            : step.state === "current"
+                              ? "bg-[#FC8019] ring-4 ring-[#FC8019]/20"
+                              : "bg-white/20"
+                        }`}
+                      />
+                      <span
+                        className={
+                          step.state === "upcoming"
+                            ? "text-[var(--text-muted)]"
+                            : "font-medium text-white"
+                        }
+                      >
+                        {step.status.replace(/_/g, " ")}
+                      </span>
+                    </li>
+                  ))}
+                </ol>
+
+                {activeOrder.can_cancel ? (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => onCancelOrder(activeOrder.order_id)}
+                    className="mt-3 inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-full border border-red-400/30 bg-red-500/10 px-3 py-1.5 text-xs font-medium text-red-200 transition hover:bg-red-500/20 disabled:opacity-50"
+                  >
+                    <XCircle className="h-3.5 w-3.5" />
+                    Cancel order
+                  </button>
+                ) : null}
               </div>
             ) : null}
+          </>
+        ) : orders.length === 0 ? (
+          <div className="flex h-full flex-col items-center justify-center py-8 text-center">
+            <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-full border border-white/[0.08] bg-white/[0.04] text-[#FFB088]">
+              <ReceiptText className="h-4 w-4" />
+            </div>
+            <p className="text-sm font-medium text-white">No orders yet</p>
+            <p className="mx-auto mt-1 max-w-[220px] text-xs leading-relaxed text-[var(--text-muted)]">
+              Past and live orders will appear here with itemized dishes and 1-click reorder.
+            </p>
           </div>
         ) : (
-          <div className="space-y-3">
-            <div>
-              <p className="text-xs font-semibold text-white">{cart.restaurant_name}</p>
-              <p className="mt-0.5 flex items-center gap-1 text-[11px] text-[var(--text-muted)]">
-                <Clock className="h-3 w-3 text-[#FC8019]" />
-                <span className="font-mono tabular-nums">ETA ~{cart.estimated_eta_minutes} min</span>{" "}
-                · free delivery
-              </p>
-            </div>
-
-            <ul className="space-y-2">
-              {cart.items.map((item) => (
+          <ul className="space-y-2.5">
+            {orders.map((order) => {
+              const isReordering = reorderingOrderId === order.order_id;
+              return (
                 <li
-                  key={item.dish_id}
-                  className="flex items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-black/25 p-2.5"
+                  key={order.order_id}
+                  className="rounded-xl border border-white/[0.08] bg-black/25 p-3"
                 >
-                  <div className="min-w-0">
-                    <p className="truncate text-xs font-medium text-white">{item.name}</p>
-                    <p className="font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
-                      ₹{item.unit_price} · {item.dish_id}
-                    </p>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="truncate text-xs font-semibold text-white">
+                        {order.restaurant_name}
+                      </p>
+                      <p className="mt-0.5 text-[10.5px] text-[var(--text-muted)]">
+                        {formatOrderTimestamp(order.placed_at)}
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 flex-col items-end gap-1">
+                      <span
+                        className={`rounded-full border px-2 py-0.5 text-[9.5px] font-semibold tracking-wide ${statusPillClasses(order.status)}`}
+                      >
+                        {order.status.replace(/_/g, " ")}
+                      </span>
+                      <span className="font-mono text-xs font-semibold tabular-nums text-[#FC8019]">
+                        ₹{order.total}
+                      </span>
+                    </div>
                   </div>
 
-                  <div className="flex shrink-0 items-center gap-1">
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => onUpdateQty(item.dish_id, item.quantity - 1)}
-                      className="cursor-pointer rounded-md border border-white/10 p-1 text-[var(--text-muted)] hover:bg-white/10 hover:text-white"
-                      aria-label={`Decrease quantity of ${item.name}`}
-                    >
-                      {item.quantity === 1 ? (
-                        <Trash2 className="h-3 w-3 text-red-400" />
-                      ) : (
-                        <Minus className="h-3 w-3" />
-                      )}
-                    </button>
-                    <span className="w-5 text-center font-mono text-xs font-semibold tabular-nums text-white">
-                      {item.quantity}
-                    </span>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => onUpdateQty(item.dish_id, item.quantity + 1)}
-                      className="cursor-pointer rounded-md border border-white/10 p-1 text-[var(--text-muted)] hover:bg-white/10 hover:text-white"
-                      aria-label={`Increase quantity of ${item.name}`}
-                    >
-                      <Plus className="h-3 w-3" />
-                    </button>
+                  {order.items.length > 0 ? (
+                    <ul className="mt-2.5 space-y-1 border-t border-white/[0.06] pt-2">
+                      {order.items.map((item) => (
+                        <li
+                          key={`${order.order_id}-${item.dish_id}`}
+                          className="flex items-start justify-between gap-2 text-[11px]"
+                        >
+                          <span className="min-w-0 break-words text-white/85">
+                            {item.quantity}× {item.dish_name ?? item.name}
+                          </span>
+                          <span className="shrink-0 font-mono tabular-nums text-[var(--text-muted)]">
+                            ₹{item.line_total}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+
+                  <div className="mt-2.5 flex items-center gap-2 border-t border-white/[0.06] pt-2.5">
+                    {onReorderOrder ? (
+                      <button
+                        type="button"
+                        disabled={busy || isReordering}
+                        onClick={() => onReorderOrder(order)}
+                        className="inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-full border border-[#FC8019]/35 bg-[#FC8019]/12 px-3 py-1.5 text-[11px] font-semibold text-[#FFD1B3] transition hover:border-[#FC8019]/60 hover:bg-[#FC8019]/20 disabled:opacity-50"
+                      >
+                        <RotateCcw className="h-3 w-3" />
+                        {isReordering ? "Checking..." : "Reorder"}
+                      </button>
+                    ) : null}
+                    {order.can_cancel ? (
+                      <button
+                        type="button"
+                        disabled={busy || isReordering}
+                        onClick={() => onCancelOrder(order.order_id)}
+                        className="inline-flex cursor-pointer items-center justify-center gap-1 rounded-full border border-red-400/30 bg-red-500/10 px-3 py-1.5 text-[11px] font-medium text-red-200 transition hover:bg-red-500/20 disabled:opacity-50"
+                      >
+                        <XCircle className="h-3 w-3" />
+                        Cancel
+                      </button>
+                    ) : null}
                   </div>
                 </li>
-              ))}
-            </ul>
-
-            {cart.budget_warning ? (
-              <p className="rounded-lg border border-[#FC8019]/35 bg-[#FC8019]/10 px-2.5 py-1.5 text-[11px] text-[#FFD1B3]">
-                {cart.budget_warning}
-              </p>
-            ) : null}
-
-            <div className="flex items-center justify-between border-t border-white/[0.08] pt-3 text-sm font-semibold">
-              <span className="text-[var(--text-muted)]">Total</span>
-              <span className="font-mono text-base tabular-nums text-[#FC8019]">₹{cart.total}</span>
-            </div>
-
-            <button
-              type="button"
-              disabled={busy}
-              onClick={onPreviewInChat}
-              className="w-full cursor-pointer rounded-full bg-gradient-to-r from-[#FF5200] to-[#FC8019] px-3 py-2.5 text-xs font-semibold text-white shadow-[0_8px_22px_-10px_rgba(255,82,0,0.7)] transition hover:brightness-110 disabled:opacity-50"
-            >
-              Preview Trust Receipt
-            </button>
-          </div>
+              );
+            })}
+          </ul>
         )}
-
-        {activeOrder ? (
-          <div className="mt-4 border-t border-white/[0.08] pt-4">
-            <div className="flex items-center justify-between pb-2">
-              <h3 className="text-xs font-semibold tracking-tight text-white">Live order tracker</h3>
-              <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[10.5px] font-medium text-emerald-300">
-                {activeOrder.status.replace(/_/g, " ")}
-              </span>
-            </div>
-
-            <p className="font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
-              {activeOrder.order_id} · {activeOrder.restaurant_name} · ₹{activeOrder.total}
-            </p>
-
-            <ol className="mt-2.5 space-y-1.5">
-              {activeOrder.timeline.map((step) => (
-                <li key={step.status} className="flex items-center gap-2.5 text-[11px]">
-                  <span
-                    className={`h-2 w-2 rounded-full ${
-                      step.state === "completed"
-                        ? "bg-emerald-400"
-                        : step.state === "current"
-                          ? "bg-[#FC8019] ring-4 ring-[#FC8019]/20"
-                          : "bg-white/20"
-                    }`}
-                  />
-                  <span
-                    className={
-                      step.state === "upcoming"
-                        ? "text-[var(--text-muted)]"
-                        : "font-medium text-white"
-                    }
-                  >
-                    {step.status.replace(/_/g, " ")}
-                  </span>
-                </li>
-              ))}
-            </ol>
-
-            {activeOrder.can_cancel ? (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => onCancelOrder(activeOrder.order_id)}
-                className="mt-3 inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-full border border-red-400/30 bg-red-500/10 px-3 py-1.5 text-xs font-medium text-red-200 transition hover:bg-red-500/20"
-              >
-                <XCircle className="h-3.5 w-3.5" />
-                Cancel order
-              </button>
-            ) : null}
-          </div>
-        ) : null}
       </div>
     </div>
   );

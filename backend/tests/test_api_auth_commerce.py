@@ -296,3 +296,58 @@ async def test_cart_order_lifecycle_duplicate_dish_ids_and_tenant_isolation(seed
     assert cancelled.status_code == 200
     assert cancelled.json()["status"] == "CANCELLED"
     assert cancelled.json()["can_cancel"] is False
+
+
+@pytest.mark.asyncio
+async def test_order_history_returns_itemized_items_and_isolates_tenants(seeded_client) -> None:
+    client, _session_factory = seeded_client
+    alice = await _signup(client, email="alice-hist@example.com", city="Bengaluru")
+    bob = await _signup(client, email="bob-hist@example.com", city="Bengaluru")
+    alice_h = {"Authorization": f"Bearer {alice['access_token']}"}
+    bob_h = {"Authorization": f"Bearer {bob['access_token']}"}
+
+    r001_menu = (await client.get("/api/restaurants/R001?include_unsafe=true", headers=alice_h)).json()
+    dish_a = r001_menu["dishes"][0]
+    dish_b = r001_menu["dishes"][1]
+
+    # Alice places Order 1 (2x dish_a + 1x dish_b)
+    await client.post("/api/cart/items", json={"dish_id": dish_a["dish_id"], "quantity": 2}, headers=alice_h)
+    await client.post("/api/cart/items", json={"dish_id": dish_b["dish_id"], "quantity": 1}, headers=alice_h)
+    order1_resp = await client.post("/api/orders", headers=alice_h)
+    assert order1_resp.status_code == 201
+    order1 = order1_resp.json()
+
+    # Alice places Order 2 (1x dish_a)
+    await client.post("/api/cart/items", json={"dish_id": dish_a["dish_id"], "quantity": 1}, headers=alice_h)
+    order2_resp = await client.post("/api/orders", headers=alice_h)
+    assert order2_resp.status_code == 201
+    order2 = order2_resp.json()
+
+    # GET /api/orders returns newest first with full itemized items[].
+    alice_orders_resp = await client.get("/api/orders", headers=alice_h)
+    assert alice_orders_resp.status_code == 200
+    alice_orders = alice_orders_resp.json()
+    assert [o["order_id"] for o in alice_orders] == [order2["order_id"], order1["order_id"]]
+
+    hist_order1 = alice_orders[1]
+    assert hist_order1["restaurant_id"] == "R001"
+    assert hist_order1["restaurant_name"] == r001_menu["name"]
+    assert hist_order1["delivery_address"]
+    assert hist_order1["estimated_eta_minutes"] > 0
+    assert hist_order1["status"] == "PLACED"
+    assert hist_order1["can_cancel"] is True
+    assert len(hist_order1["items"]) == 2
+    by_id = {item["dish_id"]: item for item in hist_order1["items"]}
+    assert by_id[dish_a["dish_id"]]["dish_name"] == dish_a["name"]
+    assert by_id[dish_a["dish_id"]]["name"] == dish_a["name"]
+    assert by_id[dish_a["dish_id"]]["quantity"] == 2
+    assert by_id[dish_a["dish_id"]]["unit_price"] == dish_a["price"]
+    assert by_id[dish_a["dish_id"]]["line_total"] == dish_a["price"] * 2
+    assert by_id[dish_b["dish_id"]]["quantity"] == 1
+    assert by_id[dish_b["dish_id"]]["line_total"] == dish_b["price"]
+
+    # Bob is completely isolated from Alice's order history.
+    bob_orders_resp = await client.get("/api/orders", headers=bob_h)
+    assert bob_orders_resp.status_code == 200
+    assert bob_orders_resp.json() == []
+    assert (await client.get(f"/api/orders/{order1['order_id']}", headers=bob_h)).status_code == 404

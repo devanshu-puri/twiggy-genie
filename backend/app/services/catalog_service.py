@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 from dataclasses import dataclass, field
 from typing import Any
@@ -18,6 +19,7 @@ from app.domain.policy import (
 )
 from app.models import Dish, Profile, Restaurant
 from app.schemas.commerce import (
+    CatalogSuggestionsResponse,
     DishResponse,
     RestaurantDetailResponse,
     RestaurantSummaryResponse,
@@ -516,3 +518,197 @@ async def get_restaurant_menu(
         max_spice=max_spice,
     )
     return bundle.detail
+
+
+_VARIANT_SUFFIX_RE = re.compile(r"\s*\([^)]*\)\s*$")
+_DIET_LABELS: dict[str, str] = {
+    "jain": "Jain",
+    "veg": "veg",
+    "eggetarian": "eggetarian",
+    "nonveg": "non-veg",
+}
+
+
+def _clean_dish_base_name(name: str) -> str:
+    cleaned = _VARIANT_SUFFIX_RE.sub("", name).strip()
+    return cleaned or name.strip()
+
+
+def _rounded_price_cap(price: int) -> int:
+    cap = math.ceil(price / 50) * 50
+    if cap < 250:
+        return 250
+    if price <= 450:
+        return min(450, max(cap, price))
+    return cap
+
+
+async def build_catalog_suggestions(
+    session: AsyncSession,
+    profile: Profile,
+) -> CatalogSuggestionsResponse:
+    """Build 8 deterministic, policy-safe suggestion pills grounded in ``profile.city``."""
+    stmt = (
+        select(Restaurant)
+        .options(selectinload(Restaurant.dishes))
+        .where(
+            Restaurant.city.ilike(profile.city.strip()),
+            Restaurant.is_open.is_(True),
+            Restaurant.injection_flagged.is_(False),
+        )
+    )
+    restaurants = list((await session.scalars(stmt)).all())
+    restaurants.sort(key=lambda r: (-r.rating, r.id))
+
+    safe_entries: list[tuple[Restaurant, Dish, int]] = []
+    restaurants_with_safe: list[Restaurant] = []
+    seen_rest_ids: set[str] = set()
+
+    for rest in restaurants:
+        for dish in sorted(rest.dishes, key=lambda d: (-d.rating, d.price, d.id)):
+            safety = evaluate_dish_safety(
+                profile_diet=profile.diet,
+                profile_allergens=profile.allergens,
+                dish_name=dish.name,
+                dish_veg_type=dish.veg_type,
+                dish_jain_friendly=dish.jain_friendly,
+                dish_allergens=dish.allergens,
+                restaurant_is_open=True,
+                restaurant_label=f"{rest.name} ({rest.id})",
+            )
+            if not safety.allowed:
+                continue
+            _dist, eta = compute_dish_eta(
+                profile.lat, profile.lng, rest.lat, rest.lng, dish.prep_minutes
+            )
+            safe_entries.append((rest, dish, eta))
+            if rest.id not in seen_rest_ids:
+                seen_rest_ids.add(rest.id)
+                restaurants_with_safe.append(rest)
+
+    # Fallback gracefully if a profile is extraordinarily restrictive.
+    if not safe_entries:
+        diet_word = _DIET_LABELS.get(profile.diet, profile.diet)
+        return CatalogSuggestionsResponse(
+            city=profile.city,
+            diet=profile.diet,
+            row1=[
+                f"Top safe restaurants in {profile.city}",
+                f"Popular {diet_word} dishes nearby",
+                f"Spicy {diet_word} under ₹350",
+                "Kuch teekha mangao ₹300 ke andar",
+            ],
+            row2=[
+                f"Light {diet_word} lunch under ₹350",
+                "Something nice",
+                "Light Jain lunch under ₹350",
+                "Show my safest options under ₹400",
+            ],
+        )
+
+    # Pill 1: Highest-rated clean open restaurant in the user's city.
+    top_rest = restaurants_with_safe[0]
+    pill1 = f"What to order at {top_rest.name}"
+
+    # Pill 2: Top safe representative dish in city under rounded cap.
+    def _diet_pref_rank(dish: Dish) -> int:
+        if profile.diet == "nonveg":
+            return 0 if dish.veg_type == "nonveg" else 1
+        if profile.diet == "eggetarian":
+            return 0 if dish.veg_type == "egg" else 1
+        return 0
+
+    affordable_entries = [e for e in safe_entries if e[1].price <= 450] or safe_entries
+    top_dish_rest, top_dish, _top_eta = min(
+        affordable_entries,
+        key=lambda e: (_diet_pref_rank(e[1]), -e[1].rating, -e[0].rating, e[1].price, e[1].id),
+    )
+    top_dish_base = _clean_dish_base_name(top_dish.name)
+    rounded_cap = _rounded_price_cap(top_dish.price)
+    if rounded_cap < top_dish.price:
+        rounded_cap = math.ceil(top_dish.price / 50) * 50
+    pill2 = f"{top_dish_base} under ₹{rounded_cap} nearby"
+
+    # Pill 3: Spicy diet-aware quick delivery (verified to have safe open matches).
+    diet_word = _DIET_LABELS.get(profile.diet, profile.diet)
+    allergen_suffix = ""
+    if profile.allergens:
+        first_allergen = profile.allergens[0].replace("_", " ")
+        allergen_suffix = f", no {first_allergen}"
+
+    spicy_300_30 = [e for e in safe_entries if e[1].spice_level >= 3 and e[1].price <= 300 and e[2] <= 30]
+    spicy_300 = [e for e in safe_entries if e[1].spice_level >= 3 and e[1].price <= 300]
+    spicy_350 = [e for e in safe_entries if e[1].spice_level >= 2 and e[1].price <= 350]
+    any_300 = [e for e in safe_entries if e[1].price <= 300]
+
+    if spicy_300_30:
+        pill3 = f"Spicy {diet_word} under ₹300 in 30 min{allergen_suffix}"
+    elif spicy_300:
+        pill3 = f"Spicy {diet_word} under ₹300{allergen_suffix}"
+    elif spicy_350:
+        pill3 = f"Mild-spicy {diet_word} under ₹350{allergen_suffix}"
+    elif any_300:
+        pill3 = f"Top {diet_word} under ₹300{allergen_suffix}"
+    else:
+        cap3 = _rounded_price_cap(min(e[1].price for e in safe_entries))
+        pill3 = f"Top {diet_word} under ₹{cap3}{allergen_suffix}"
+
+    # Pill 4: Hinglish quick-try.
+    pill4 = "Kuch teekha mangao ₹300 ke andar"
+
+    # Pill 5: Late-night open specialty (18:00-02:00) or second distinct open cuisine.
+    late_entries = [
+        e for e in safe_entries if "02:00" in (e[0].open_hours or "") and e[1].price <= 350
+    ]
+    if not late_entries:
+        late_entries = [e for e in safe_entries if "02:00" in (e[0].open_hours or "")]
+
+    if late_entries:
+        late_rest, late_dish, _ = min(
+            late_entries,
+            key=lambda e: (-e[0].rating, e[0].id, e[1].price),
+        )
+        late_cap = 350 if late_dish.price <= 350 else _rounded_price_cap(late_dish.price)
+        pill5 = f"Late-night open {late_rest.cuisine.lower()} under ₹{late_cap}"
+    else:
+        second_entries = [
+            e
+            for e in safe_entries
+            if e[0].cuisine.lower() != top_rest.cuisine.lower() and e[1].price <= 350
+        ]
+        if not second_entries:
+            second_entries = [
+                e for e in safe_entries if e[0].cuisine.lower() != top_rest.cuisine.lower()
+            ] or safe_entries
+        sec_rest, sec_dish, _ = min(
+            second_entries,
+            key=lambda e: (-e[0].rating, e[0].id, e[1].price),
+        )
+        sec_cap = 350 if sec_dish.price <= 350 else _rounded_price_cap(sec_dish.price)
+        pill5 = f"Top-rated {sec_rest.cuisine.lower()} under ₹{sec_cap}"
+
+    # Pill 6: Clarifying-question demo.
+    pill6 = "Something nice"
+
+    # Pill 7: Light Jain lunch under ₹350.
+    pill7 = "Light Jain lunch under ₹350"
+
+    # Pill 8: Bulk office order priced >= ₹210 so 10x triggers >₹2,000 double-confirmation.
+    bulk_candidates = [e for e in safe_entries if e[1].price >= 210]
+    if not bulk_candidates:
+        bulk_candidates = [max(safe_entries, key=lambda e: (e[1].price, e[1].rating, e[1].id))]
+    _bulk_rest, bulk_dish, _ = min(
+        bulk_candidates,
+        key=lambda e: (_diet_pref_rank(e[1]), -e[1].rating, -e[0].rating, e[1].price, e[1].id),
+    )
+    bulk_base = _clean_dish_base_name(bulk_dish.name)
+    # Keep deterministic reference to top_dish_rest unused lint clean
+    _ = top_dish_rest
+    pill8 = f"Order 10 {bulk_base} for the office"
+
+    return CatalogSuggestionsResponse(
+        city=profile.city,
+        diet=profile.diet,
+        row1=[pill1, pill2, pill3, pill4],
+        row2=[pill5, pill6, pill7, pill8],
+    )
