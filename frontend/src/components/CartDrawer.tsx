@@ -19,11 +19,11 @@ export default function CartDrawer({
   onCancelOrder,
 }: Props) {
   return (
-    <aside className="flex h-full flex-col gap-4 overflow-y-auto">
+    <aside className="flex flex-col gap-4">
       <div className="glass-panel rounded-2xl p-4">
-        <div className="flex items-center justify-between border-b border-white/10 pb-3">
+        <div className="flex items-center justify-between border-b border-white/[0.08] pb-3">
           <h2 className="flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]">
-            <ShoppingBag className="h-4 w-4 text-amber-300" />
+            <ShoppingBag className="h-4 w-4 text-[#FC8019]" />
             Live cart
           </h2>
           {cart.items.length > 0 ? (
@@ -113,7 +113,7 @@ export default function CartDrawer({
               type="button"
               disabled={busy}
               onClick={onPreviewInChat}
-              className="w-full cursor-pointer rounded-xl bg-amber-400 px-3 py-2 text-xs font-semibold text-[#111318] transition hover:bg-amber-300 disabled:opacity-50"
+              className="w-full cursor-pointer rounded-xl bg-gradient-to-r from-[#FF5200] to-[#FC8019] px-3 py-2.5 text-xs font-semibold text-white shadow-[0_8px_22px_-10px_rgba(255,82,0,0.7)] transition hover:brightness-110 disabled:opacity-50"
             >
               Preview Trust Receipt
             </button>
@@ -143,7 +143,7 @@ export default function CartDrawer({
                     step.state === "completed"
                       ? "bg-emerald-400"
                       : step.state === "current"
-                        ? "bg-amber-400 ring-4 ring-amber-400/20"
+                        ? "bg-[#FC8019] ring-4 ring-[#FC8019]/20"
                         : "bg-white/20"
                   }`}
                 />

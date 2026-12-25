@@ -377,51 +377,51 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
 
   return (
     <div className="mx-auto flex min-h-screen max-w-7xl flex-col px-4 py-4 sm:px-6">
-      <header className="mb-4 flex flex-wrap items-center justify-between gap-3">
+      <header className="mb-3 flex flex-wrap items-center justify-between gap-3 bg-transparent py-1">
         <div className="flex items-center gap-3">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-400/15 text-amber-300 ring-1 ring-amber-300/30">
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-[#FF5200] to-[#FC8019] text-white shadow-[0_0_24px_rgba(255,82,0,0.42)] ring-1 ring-white/25">
             <ShieldCheck className="h-5 w-5" />
           </div>
           <div>
             <p className="font-display text-lg font-semibold leading-none text-[var(--text-primary)]">
               Twiggy Genie
             </p>
-            <p className="mt-0.5 text-xs text-[var(--text-muted)]">
+            <p className="mt-0.5 text-xs text-white/60">
               {profile.city} · {profile.diet}
               {profile.allergens.length > 0 ? ` · no ${profile.allergens.join(", ")}` : ""}
             </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
             onClick={() => onNavigate("/break-it")}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1.5 text-xs text-[var(--text-primary)] hover:bg-white/10"
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-white/[0.08] bg-white/[0.04] px-3 py-1.5 text-xs text-[var(--text-primary)] backdrop-blur-md transition hover:border-[#FC8019]/40 hover:bg-white/[0.08]"
           >
-            <ShieldAlert className="h-3.5 w-3.5 text-amber-300" />
+            <ShieldAlert className="h-3.5 w-3.5 text-[#FC8019]" />
             Break-It
           </button>
           <button
             type="button"
             onClick={() => onNavigate("/group")}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1.5 text-xs text-[var(--text-primary)] hover:bg-white/10"
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-white/[0.08] bg-white/[0.04] px-3 py-1.5 text-xs text-[var(--text-primary)] backdrop-blur-md transition hover:border-emerald-400/40 hover:bg-white/[0.08]"
           >
-            <Users className="h-3.5 w-3.5 text-emerald-300" />
+            <Users className="h-3.5 w-3.5 text-emerald-400" />
             Group
           </button>
           <button
             type="button"
             onClick={() => onNavigate("/evals")}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1.5 text-xs text-[var(--text-primary)] hover:bg-white/10"
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-white/[0.08] bg-white/[0.04] px-3 py-1.5 text-xs text-[var(--text-primary)] backdrop-blur-md transition hover:border-[#FC8019]/40 hover:bg-white/[0.08]"
           >
-            <BarChart3 className="h-3.5 w-3.5 text-amber-200" />
+            <BarChart3 className="h-3.5 w-3.5 text-[#FFB088]" />
             Evals
           </button>
           <button
             type="button"
             onClick={() => setShowProfile(true)}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:bg-white/10"
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-white/[0.08] bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] backdrop-blur-md transition hover:bg-white/[0.08]"
           >
             <SlidersHorizontal className="h-3.5 w-3.5" />
             Profile
@@ -429,7 +429,7 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
           <button
             type="button"
             onClick={() => setMobilePanelOpen((open) => !open)}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-amber-300/30 bg-amber-400/10 px-2.5 py-1.5 text-xs font-medium text-amber-200 hover:bg-amber-400/20 lg:hidden"
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#FC8019]/40 bg-[#FC8019]/15 px-3 py-1.5 text-xs font-medium text-[#FFB088] backdrop-blur-md hover:bg-[#FC8019]/25 lg:hidden"
           >
             {mobilePanelOpen ? (
               <PanelRightClose className="h-3.5 w-3.5" />
@@ -441,7 +441,7 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
           <button
             type="button"
             onClick={onSignOut}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1.5 text-xs text-[var(--text-muted)] hover:bg-white/10 hover:text-[var(--text-primary)]"
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-white/[0.08] bg-white/[0.04] px-3 py-1.5 text-xs text-[var(--text-muted)] backdrop-blur-md transition hover:bg-white/[0.08] hover:text-[var(--text-primary)]"
           >
             <LogOut className="h-3.5 w-3.5" />
             Sign out
@@ -450,10 +450,16 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
       </header>
 
       {contextInfo ? (
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/8 bg-white/4 px-3.5 py-2 text-xs">
-          <span className="inline-flex items-center gap-1.5 text-[var(--text-muted)]">
-            <CloudSun className="h-3.5 w-3.5 text-amber-300" />
-            {contextInfo.banner} ({contextInfo.meal.ist_time})
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-full border border-white/[0.08] bg-white/[0.04] px-4 py-1.5 text-xs backdrop-blur-xl">
+          <span className="inline-flex flex-wrap items-center gap-1.5 text-[var(--text-muted)]">
+            <CloudSun className="h-3.5 w-3.5 text-[#FC8019]" />
+            <span className="text-[var(--text-primary)]">{contextInfo.city}</span>
+            {contextInfo.weather?.temperature_c !== null && contextInfo.weather?.temperature_c !== undefined ? (
+              <span className="font-mono font-semibold tabular-nums text-[#FC8019]">
+                {contextInfo.weather.temperature_c.toFixed(1)}°C
+              </span>
+            ) : null}
+            <span>· {contextInfo.meal.label} ({contextInfo.meal.ist_time})</span>
           </span>
           <div className="flex flex-wrap gap-1.5">
             {contextInfo.suggestions.slice(0, 2).map((chip) => (
@@ -461,7 +467,7 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
                 key={chip}
                 type="button"
                 onClick={() => void handleSend(chip)}
-                className="cursor-pointer rounded-full border border-white/10 bg-black/25 px-2.5 py-0.5 text-[11px] text-[var(--text-primary)] hover:border-amber-400/40"
+                className="cursor-pointer rounded-full border border-white/[0.09] bg-black/30 px-2.5 py-0.5 text-[11px] text-[var(--text-primary)] transition hover:border-[#FC8019]/45 hover:bg-[#FC8019]/12"
               >
                 {chip}
               </button>
@@ -470,8 +476,8 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
         </div>
       ) : null}
 
-      <div className="grid flex-1 grid-cols-1 gap-4 lg:grid-cols-[1fr_320px]">
-        <div className="min-w-0">
+      <div className="grid flex-1 grid-cols-1 gap-5 lg:h-[calc(100vh-8.25rem)] lg:grid-cols-[1fr_336px] lg:overflow-hidden">
+        <div className="min-w-0 lg:h-full lg:overflow-hidden">
           <ChatPanel
             authToken={auth.token}
             userName={auth.user.name}
@@ -500,15 +506,19 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
           />
         </div>
 
-        <div className={`${mobilePanelOpen ? "flex" : "hidden"} flex-col gap-4 lg:flex`}>
-          <CartDrawer
-            cart={cart}
-            activeOrder={activeOrder}
-            busy={cartBusy}
-            onUpdateQty={(dishId, qty) => void handleUpdateQty(dishId, qty)}
-            onPreviewInChat={() => void handleSend("Preview my cart and show the Trust Receipt")}
-            onCancelOrder={(orderId) => void handleCancelOrder(orderId)}
-          />
+        <div
+          className={`${mobilePanelOpen ? "flex" : "hidden"} h-full min-h-0 flex-col gap-4 lg:flex`}
+        >
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            <CartDrawer
+              cart={cart}
+              activeOrder={activeOrder}
+              busy={cartBusy}
+              onUpdateQty={(dishId, qty) => void handleUpdateQty(dishId, qty)}
+              onPreviewInChat={() => void handleSend("Preview my cart and show the Trust Receipt")}
+              onCancelOrder={(orderId) => void handleCancelOrder(orderId)}
+            />
+          </div>
           <McpWiretapHud
             traces={traces}
             securityEvents={securityEvents}

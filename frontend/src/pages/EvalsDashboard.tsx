@@ -30,8 +30,8 @@ export default function EvalsDashboard({ onNavigate }: Props) {
           <ArrowLeft className="h-3.5 w-3.5" />
           Back to Genie
         </button>
-        <h1 className="flex items-center gap-2 text-2xl font-bold text-[var(--text-primary)]">
-          <BarChart3 className="h-6 w-6 text-amber-300" />
+        <h1 className="font-display flex items-center gap-2 text-3xl font-bold text-[var(--text-primary)]">
+          <BarChart3 className="h-6 w-6 text-[#FC8019]" />
           Evaluation benchmarks
         </h1>
         <p className="text-sm text-[var(--text-muted)]">
@@ -63,9 +63,9 @@ export default function EvalsDashboard({ onNavigate }: Props) {
                   key={run.tag}
                   type="button"
                   onClick={() => setSelectedIndex(idx)}
-                  className={`cursor-pointer rounded-lg border px-3 py-1.5 text-xs ${
+                  className={`cursor-pointer rounded-full border px-3 py-1.5 text-xs ${
                     idx === selectedIndex
-                      ? "border-amber-400/60 bg-amber-400/15 text-amber-200"
+                      ? "border-[#FC8019]/60 bg-[#FC8019]/15 text-[#FFB088]"
                       : "border-white/10 bg-white/5 text-[var(--text-muted)]"
                   }`}
                 >
@@ -84,7 +84,7 @@ export default function EvalsDashboard({ onNavigate }: Props) {
             </div>
             <div className="glass-panel rounded-2xl p-4">
               <p className="text-xs text-[var(--text-muted)]">Constraint violations</p>
-              <p className="mt-1 text-2xl font-bold text-amber-300">
+              <p className="mt-1 font-mono text-2xl font-bold tabular-nums text-[#FC8019]">
                 {activeRun.metrics.total_constraint_violations}
               </p>
             </div>

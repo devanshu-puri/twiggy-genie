@@ -95,6 +95,10 @@ export default function TrustReceiptCard({
     <div className="mt-3 w-full max-w-sm">
       {/* Serrated thermal top edge */}
       <div className="h-2.5 w-full" style={SERRATED_TOP_STYLE} aria-hidden="true" />
+      <div
+        className="h-[3px] w-full bg-gradient-to-r from-[#10B981] via-[#FC8019] to-[#FF5200]"
+        aria-hidden="true"
+      />
 
       <div className="bg-[#f7f4ec] px-4 py-4 font-mono text-[#1a1b1e] shadow-2xl shadow-black/50 sm:px-5">
         {/* Centered store header */}

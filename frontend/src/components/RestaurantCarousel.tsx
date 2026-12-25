@@ -60,7 +60,7 @@ export default function RestaurantCarousel({
         {cards.map((card) => (
           <article
             key={`${card.restaurant_id}-${card.dish_id}`}
-            className="flex w-[268px] shrink-0 snap-start flex-col justify-between rounded-2xl border border-white/12 bg-[#141821]/95 p-4 shadow-lg shadow-black/30 sm:w-[280px]"
+            className="glass-card-hover flex w-[268px] shrink-0 snap-start flex-col justify-between rounded-2xl border border-white/[0.08] bg-white/[0.04] p-4 shadow-xl shadow-black/40 backdrop-blur-xl sm:w-[280px]"
           >
             <div className="space-y-2.5">
               {/* Dynamic comparison badges */}
@@ -74,7 +74,7 @@ export default function RestaurantCarousel({
                         className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
                           isLowest
                             ? "bg-emerald-500/18 text-emerald-300 ring-1 ring-emerald-400/35"
-                            : "bg-amber-400/18 text-amber-200 ring-1 ring-amber-300/35"
+                            : "bg-[#FC8019]/18 text-[#FFD1B3] ring-1 ring-[#FC8019]/40"
                         }`}
                       >
                         {isLowest ? (
@@ -94,8 +94,8 @@ export default function RestaurantCarousel({
                   {card.restaurant_name}
                 </h4>
                 <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-[var(--text-muted)]">
-                  <span className="inline-flex items-center gap-1 font-semibold text-amber-200">
-                    <Star className="h-3 w-3 fill-amber-300 text-amber-300" />
+                  <span className="inline-flex items-center gap-1 font-semibold text-[#FFD1B3]">
+                    <Star className="h-3 w-3 fill-[#FC8019] text-[#FC8019]" />
                     {card.rating.toFixed(1)}
                   </span>
                   <span>·</span>
@@ -133,7 +133,7 @@ export default function RestaurantCarousel({
                 type="button"
                 disabled={busy}
                 onClick={() => onAddToCart(card)}
-                className="inline-flex cursor-pointer items-center justify-center gap-1 rounded-xl bg-amber-400 px-3 py-2 text-[11px] font-semibold text-[#111318] transition hover:bg-amber-300 disabled:opacity-50"
+                className="inline-flex cursor-pointer items-center justify-center gap-1 rounded-xl bg-gradient-to-r from-[#FF5200] to-[#FC8019] px-3 py-2 text-[11px] font-semibold text-white shadow-[0_6px_18px_-8px_rgba(255,82,0,0.7)] transition hover:brightness-110 disabled:opacity-50"
               >
                 <Plus className="h-3.5 w-3.5" />
                 Add to Cart

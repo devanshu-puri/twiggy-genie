@@ -1,14 +1,16 @@
 @import "tailwindcss";
 
 :root {
-  --bg-canvas: #090b0f;
-  --bg-glass: rgba(16, 19, 26, 0.78);
-  --border-glass: rgba(255, 255, 255, 0.09);
-  --text-primary: #f5f2eb;
-  --text-muted: #939cad;
-  --accent-saffron: #fc8019;
+  --bg-canvas: #06070a;
+  --bg-glass: rgba(255, 255, 255, 0.035);
+  --border-glass: rgba(255, 255, 255, 0.08);
+  --text-primary: #f6f4f0;
+  --text-muted: #98a0b0;
+  --accent-orange: #fc8019;
+  --accent-orange-deep: #ff5200;
+  --accent-coral: #ff7a59;
+  --accent-peach: #ffb088;
   --signal-safe: #10b981;
-  --signal-warn: #ff6b2c;
   --signal-block: #ef4444;
 }
 
@@ -24,16 +26,37 @@
   body {
     min-height: 100vh;
     background-color: var(--bg-canvas);
-    background-image:
-      radial-gradient(rgba(255, 255, 255, 0.045) 1px, transparent 1px),
-      radial-gradient(55% 42% at 18% 0%, rgba(252, 128, 25, 0.09), transparent 65%),
-      radial-gradient(48% 38% at 88% 12%, rgba(56, 189, 248, 0.06), transparent 70%);
-    background-size: 20px 20px, 100% 100%, 100% 100%;
+    color: var(--text-primary);
+    overflow-x: clip;
   }
 
   code,
   pre {
     font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  }
+
+  /* Custom dark scrollbars (no default Windows gray bars) */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
+  }
+
+  *::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  *::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.12);
+    border-radius: 9999px;
+  }
+
+  *::-webkit-scrollbar-thumb:hover {
+    background: rgba(255, 255, 255, 0.24);
   }
 }
 
@@ -42,11 +65,69 @@
   letter-spacing: -0.01em;
 }
 
+/* Swiggy-inspired warm obsidian aurora mesh fading cleanly into #06070A around 45% height */
+.swiggy-aurora {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  background-color: #06070a;
+}
+
+.swiggy-aurora::before,
+.swiggy-aurora::after {
+  content: "";
+  position: absolute;
+  inset: -12% -10% auto -10%;
+  height: 58vh;
+  filter: blur(110px);
+  pointer-events: none;
+}
+
+.swiggy-aurora::before {
+  background:
+    radial-gradient(46% 68% at 22% 8%, rgba(255, 82, 0, 0.34), transparent 72%),
+    radial-gradient(42% 62% at 55% 2%, rgba(252, 128, 25, 0.28), transparent 74%),
+    radial-gradient(40% 58% at 84% 12%, rgba(255, 122, 89, 0.26), transparent 70%);
+}
+
+.swiggy-aurora::after {
+  background: radial-gradient(38% 48% at 44% 18%, rgba(255, 176, 136, 0.20), transparent 70%);
+  mask-image: linear-gradient(to bottom, black 0%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, black 0%, transparent 100%);
+}
+
+/* Subtle 2% fine editorial grain to eliminate gradient banding */
+.noise-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  opacity: 0.024;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 240 240' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-repeat: repeat;
+  background-size: 180px 180px;
+}
+
 .glass-panel {
-  background: var(--bg-glass);
-  border: 1px solid var(--border-glass);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(28px);
+  -webkit-backdrop-filter: blur(28px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.glass-card-hover {
+  transition:
+    background-color 180ms ease,
+    border-color 180ms ease,
+    transform 180ms ease;
+}
+
+.glass-card-hover:hover {
+  background: rgba(255, 255, 255, 0.07);
+  border-color: rgba(252, 128, 25, 0.4);
 }
 
 @keyframes shimmerSweep {
@@ -104,7 +185,7 @@
 }
 
 .genie-orb {
-  background: conic-gradient(from 140deg, #fc8019, #f59e0b, #a855f7, #38bdf8, #10b981, #fc8019);
+  background: conic-gradient(from 140deg, #ff5200, #fc8019, #ffb088, #a78bfa, #ff7a59, #ff5200);
 }
 
 /* Liquid Glass / Prismatic Specular Rim (60fps Houdini @property) */
@@ -129,13 +210,13 @@
     from var(--rim-angle),
     #0a0b0e 0deg,
     rgba(255, 255, 255, 0.06) 85deg,
-    #f59e0b 112deg,
+    #fc8019 112deg,
     #ffffff 124deg,
     #7dd3fc 136deg,
     #a78bfa 150deg,
     #0a0b0e 176deg,
     rgba(255, 255, 255, 0.06) 265deg,
-    #f59e0b 292deg,
+    #fc8019 292deg,
     #ffffff 304deg,
     #7dd3fc 316deg,
     #a78bfa 330deg,
@@ -165,16 +246,18 @@
     from var(--rim-angle),
     #120b07 0deg,
     rgba(255, 255, 255, 0.08) 80deg,
-    #fc8019 108deg,
-    #fde68a 122deg,
-    #ffffff 134deg,
-    #fc8019 152deg,
+    #ff5200 106deg,
+    #fc8019 118deg,
+    #ffb088 128deg,
+    #ffffff 138deg,
+    #fc8019 154deg,
     #120b07 180deg,
     rgba(255, 255, 255, 0.08) 260deg,
-    #fc8019 288deg,
-    #fde68a 302deg,
-    #ffffff 314deg,
-    #fc8019 332deg,
+    #ff5200 286deg,
+    #fc8019 298deg,
+    #ffb088 308deg,
+    #ffffff 318deg,
+    #fc8019 334deg,
     #120b07 360deg
   );
 }

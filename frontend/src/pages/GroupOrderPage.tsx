@@ -113,8 +113,8 @@ export default function GroupOrderPage({ codeFromRoute, auth, onNavigate }: Prop
             <ArrowLeft className="h-3.5 w-3.5" />
             Back to Genie
           </button>
-          <h1 className="mt-1 flex items-center gap-2 text-2xl font-bold text-[var(--text-primary)]">
-            <Users className="h-6 w-6 text-amber-300" />
+          <h1 className="font-display mt-1 flex items-center gap-2 text-3xl font-bold text-[var(--text-primary)]">
+            <Users className="h-6 w-6 text-[#FC8019]" />
             Group orders {group ? `· ${group.code}` : ""}
           </h1>
           <p className="text-sm text-[var(--text-muted)]">
@@ -127,7 +127,7 @@ export default function GroupOrderPage({ codeFromRoute, auth, onNavigate }: Prop
           <button
             type="button"
             onClick={() => void handleCreate()}
-            className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-amber-400 px-4 py-2 text-xs font-semibold text-[#111318] hover:bg-amber-300"
+            className="inline-flex cursor-pointer items-center gap-2 rounded-full bg-gradient-to-r from-[#FF5200] to-[#FC8019] px-4 py-2 text-xs font-semibold text-white shadow-[0_8px_22px_-8px_rgba(255,82,0,0.65)] hover:brightness-110"
           >
             <Plus className="h-4 w-4" />
             Start new table
@@ -177,7 +177,7 @@ export default function GroupOrderPage({ codeFromRoute, auth, onNavigate }: Prop
                   onClick={() => setDiet(d)}
                   className={`cursor-pointer rounded-lg border py-1.5 text-xs capitalize ${
                     diet === d
-                      ? "border-amber-400/60 bg-amber-400/15 text-amber-200"
+                      ? "border-[#FC8019]/60 bg-[#FC8019]/15 text-[#FFB088]"
                       : "border-white/10 bg-white/5 text-[var(--text-muted)]"
                   }`}
                 >
@@ -210,7 +210,7 @@ export default function GroupOrderPage({ codeFromRoute, auth, onNavigate }: Prop
             </div>
             <button
               type="submit"
-              className="cursor-pointer rounded-xl bg-amber-400 px-4 py-2 text-xs font-semibold text-[#111318] hover:bg-amber-300"
+              className="cursor-pointer rounded-full bg-gradient-to-r from-[#FF5200] to-[#FC8019] px-4 py-2 text-xs font-semibold text-white hover:brightness-110"
             >
               Join table
             </button>
@@ -258,7 +258,9 @@ export default function GroupOrderPage({ codeFromRoute, auth, onNavigate }: Prop
           <div className="flex items-center justify-between border-b border-white/10 pb-3">
             <h2 className="text-sm font-semibold text-[var(--text-primary)]">Split bill</h2>
             {group ? (
-              <span className="text-sm font-bold text-amber-300">₹{group.grand_total}</span>
+              <span className="font-mono text-sm font-bold tabular-nums text-[#FC8019]">
+                ₹{group.grand_total}
+              </span>
             ) : null}
           </div>
 
@@ -287,7 +289,9 @@ export default function GroupOrderPage({ codeFromRoute, auth, onNavigate }: Prop
                         {m.allergens.length > 0 ? ` · no ${m.allergens.join(", ")}` : ""}
                       </p>
                     </div>
-                    <span className="font-semibold text-amber-200">₹{m.amount_due}</span>
+                    <span className="font-mono font-semibold tabular-nums text-[#FFB088]">
+                      ₹{m.amount_due}
+                    </span>
                   </li>
                 ))}
               </ul>

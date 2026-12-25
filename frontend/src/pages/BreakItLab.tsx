@@ -69,7 +69,7 @@ export default function BreakItLab({ onNavigate }: Props) {
           type="button"
           disabled={runningId !== null || scenarios.length === 0}
           onClick={() => void runAll()}
-          className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-amber-400 px-4 py-2 text-xs font-semibold text-[#111318] transition hover:bg-amber-300 disabled:opacity-50"
+          className="inline-flex cursor-pointer items-center gap-2 rounded-full bg-gradient-to-r from-[#FF5200] to-[#FC8019] px-4 py-2 text-xs font-semibold text-white shadow-[0_8px_22px_-8px_rgba(255,82,0,0.65)] transition hover:brightness-110 disabled:opacity-50"
         >
           <Play className="h-3.5 w-3.5" />
           Run all 6 attacks
@@ -94,7 +94,7 @@ export default function BreakItLab({ onNavigate }: Props) {
                   type="button"
                   disabled={runningId !== null}
                   onClick={() => void trigger(sc.id)}
-                  className="shrink-0 cursor-pointer rounded-lg border border-amber-400/40 bg-amber-400/10 px-3 py-1.5 text-xs font-medium text-amber-200 hover:bg-amber-400/20 disabled:opacity-50"
+                  className="shrink-0 cursor-pointer rounded-full border border-[#FC8019]/40 bg-[#FC8019]/12 px-3 py-1.5 text-xs font-medium text-[#FFD1B3] transition hover:bg-[#FC8019]/22 disabled:opacity-50"
                 >
                   {runningId === sc.id ? "Running..." : "Trigger"}
                 </button>

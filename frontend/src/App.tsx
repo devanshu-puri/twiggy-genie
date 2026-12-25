@@ -110,36 +110,36 @@ export default function App() {
     }
   };
 
-  if (pathname === "/break-it") {
-    return <BreakItLab onNavigate={navigate} />;
-  }
-  if (pathname === "/evals") {
-    return <EvalsDashboard onNavigate={navigate} />;
-  }
-  if (pathname === "/group" || pathname.startsWith("/group/")) {
-    const code = pathname.startsWith("/group/") ? pathname.slice(7).split("/")[0] : null;
-    return <GroupOrderPage codeFromRoute={code || null} auth={auth} onNavigate={navigate} />;
-  }
-
-  if (auth) {
-    return (
+  const content =
+    pathname === "/break-it" ? (
+      <BreakItLab onNavigate={navigate} />
+    ) : pathname === "/evals" ? (
+      <EvalsDashboard onNavigate={navigate} />
+    ) : pathname === "/group" || pathname.startsWith("/group/") ? (
+      <GroupOrderPage
+        codeFromRoute={
+          pathname.startsWith("/group/") ? pathname.slice(7).split("/")[0] || null : null
+        }
+        auth={auth}
+        onNavigate={navigate}
+      />
+    ) : auth ? (
       <GenieWorkspace
         auth={auth}
         onAuthChange={handleAuthChange}
         onSignOut={handleSignOut}
         onNavigate={navigate}
       />
-    );
-  }
-
-  return (
-    <main className="mx-auto flex min-h-screen max-w-5xl flex-col justify-center gap-10 px-6 py-12 lg:flex-row lg:items-center lg:gap-14">
+    ) : (
+      <main className="mx-auto flex min-h-screen max-w-5xl flex-col justify-center gap-10 px-6 py-12 lg:flex-row lg:items-center lg:gap-14">
       <section className="flex-1 space-y-5">
         <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-400/15 text-amber-300 ring-1 ring-amber-300/30">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-[#FF5200] to-[#FC8019] text-white shadow-[0_0_24px_rgba(255,82,0,0.45)] ring-1 ring-white/25">
             <ShieldCheck className="h-5 w-5" />
           </div>
-          <span className="text-base font-semibold text-[var(--text-primary)]">Twiggy Genie</span>
+          <span className="font-display text-xl font-semibold text-[var(--text-primary)]">
+            Twiggy Genie
+          </span>
         </div>
 
         <h1 className="text-4xl font-bold leading-tight tracking-tight text-[var(--text-primary)] sm:text-5xl">
@@ -177,7 +177,7 @@ export default function App() {
           <button
             type="button"
             onClick={() => navigate("/break-it")}
-            className="cursor-pointer rounded-full border border-amber-400/30 bg-amber-400/10 px-3 py-1.5 text-xs font-medium text-amber-200 hover:bg-amber-400/20"
+            className="cursor-pointer rounded-full border border-[#FC8019]/35 bg-[#FC8019]/12 px-3 py-1.5 text-xs font-medium text-[#FFB088] hover:bg-[#FC8019]/22"
           >
             Try Break-It Lab
           </button>
@@ -198,7 +198,7 @@ export default function App() {
             onClick={() => setMode("signup")}
             className={`cursor-pointer rounded-lg py-2 transition ${
               mode === "signup"
-                ? "bg-amber-400 text-[#111318]"
+                ? "bg-gradient-to-r from-[#FF5200] to-[#FC8019] text-white shadow-[0_6px_18px_-6px_rgba(255,82,0,0.6)]"
                 : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
             }`}
           >
@@ -209,7 +209,7 @@ export default function App() {
             onClick={() => setMode("login")}
             className={`cursor-pointer rounded-lg py-2 transition ${
               mode === "login"
-                ? "bg-amber-400 text-[#111318]"
+                ? "bg-gradient-to-r from-[#FF5200] to-[#FC8019] text-white shadow-[0_6px_18px_-6px_rgba(255,82,0,0.6)]"
                 : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
             }`}
           >
@@ -258,7 +258,7 @@ export default function App() {
                     onClick={() => setDiet(d)}
                     className={`cursor-pointer rounded-lg border py-1.5 text-xs font-medium capitalize transition ${
                       diet === d
-                        ? "border-amber-400/60 bg-amber-400/15 text-amber-200"
+                        ? "border-[#FC8019]/60 bg-[#FC8019]/15 text-[#FFB088]"
                         : "border-white/10 bg-white/5 text-[var(--text-muted)]"
                     }`}
                   >
@@ -324,7 +324,7 @@ export default function App() {
           <button
             type="submit"
             disabled={submitting}
-            className="w-full cursor-pointer rounded-xl bg-amber-400 py-2.5 text-sm font-semibold text-[#111318] transition hover:bg-amber-300 disabled:opacity-50"
+            className="w-full cursor-pointer rounded-xl bg-gradient-to-r from-[#FF5200] to-[#FC8019] py-2.5 text-sm font-semibold text-white shadow-[0_8px_24px_-8px_rgba(255,82,0,0.65)] transition hover:brightness-110 disabled:opacity-50"
           >
             {submitting
               ? "Please wait..."
@@ -335,5 +335,13 @@ export default function App() {
         </form>
       </section>
     </main>
+    );
+
+  return (
+    <div className="relative min-h-screen bg-[#06070A]">
+      <div className="swiggy-aurora" aria-hidden="true" />
+      <div className="noise-overlay" aria-hidden="true" />
+      <div className="relative z-10 min-h-screen">{content}</div>
+    </div>
   );
 }
