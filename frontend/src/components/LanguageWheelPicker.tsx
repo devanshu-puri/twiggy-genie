@@ -176,80 +176,82 @@ export default function LanguageWheelPicker({ value, onChange }: Props) {
         </button>
       ) : (
         /* Expanded vertical frosted capsule growing UPWARD */
-        <div
-          role="listbox"
-          aria-label="Language wheel picker"
-          tabIndex={0}
-          onWheel={handleWheel}
-          onTouchStart={handleTouchStart}
-          onTouchMove={handleTouchMove}
-          onTouchEnd={handleTouchEnd}
-          onKeyDown={handleKeyDown}
-          className="prismatic-rim absolute bottom-0 left-0 z-40 h-[176px] w-[54px] rounded-full shadow-2xl shadow-black/80 outline-none focus-visible:ring-2 focus-visible:ring-[#FC8019]/50"
-        >
-          <div className="relative flex h-full w-full flex-col items-center justify-center overflow-hidden rounded-full border border-white/15 bg-[#090A0E]/92 backdrop-blur-2xl">
-            {/* Active center Swiggy-orange selector lens */}
-            <div
-              className="pointer-events-none absolute inset-x-0 top-1/2 h-[34px] -translate-y-1/2 border-y border-[#FC8019]/45 bg-[#FC8019]/18"
-              aria-hidden="true"
-            />
-
-            {/* Vertical drum with top/bottom fade mask */}
-            <div className="relative flex h-full w-full flex-col items-center justify-center [mask-image:linear-gradient(to_bottom,transparent,black_20%,black_80%,transparent)]">
-              {OFFSETS.map((offset) => {
-                const idx = wrapIndex(activeIndex + offset, WHEEL_LANGUAGES.length);
-                const lang = WHEEL_LANGUAGES[idx];
-                const isCenter = offset === 0;
-                const abs = Math.abs(offset);
-
-                const tiltDeg = reducedMotion ? 0 : offset * -24;
-                const scale = isCenter ? 1.05 : abs === 1 ? 0.9 : 0.75;
-                const opacity = isCenter ? 1 : abs === 1 ? 0.6 : 0.25;
-                const translateY = offset * SLOT_HEIGHT;
-
-                return (
-                  <button
-                    key={`${offset}-${lang.id}`}
-                    type="button"
-                    role="option"
-                    aria-selected={isCenter}
-                    onClick={() => {
-                      if (isCenter) {
-                        setOpen(false);
-                      } else {
-                        onChange(lang);
-                      }
-                    }}
-                    className={`absolute left-0 right-0 flex h-[32px] cursor-pointer items-center justify-center text-sm ${
-                      reducedMotion ? "" : "transition-all duration-150 ease-out"
-                    } ${
-                      isCenter
-                        ? "font-semibold text-white"
-                        : abs === 1
-                          ? "font-medium text-white/70 hover:text-white"
-                          : "font-normal text-white/35 hover:text-white/70"
-                    }`}
-                    style={{
-                      opacity,
-                      transform: reducedMotion
-                        ? `translateY(${translateY}px) scale(${scale})`
-                        : `translateY(${translateY}px) perspective(180px) rotateX(${tiltDeg}deg) scale(${scale})`,
-                    }}
-                  >
-                    {lang.code}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Floating tooltip pill showing full language name */}
-          <span
-            className="pointer-events-none absolute left-[64px] top-1/2 -translate-y-1/2 whitespace-nowrap rounded-full border border-white/[0.12] bg-[#0B0C10]/95 px-2.5 py-1 text-[11px] font-medium text-white/90 shadow-xl backdrop-blur-xl"
-            aria-hidden="true"
+        <div className="absolute -left-[5px] bottom-0 z-40">
+          <div
+            role="listbox"
+            aria-label="Language wheel picker"
+            tabIndex={0}
+            onWheel={handleWheel}
+            onTouchStart={handleTouchStart}
+            onTouchMove={handleTouchMove}
+            onTouchEnd={handleTouchEnd}
+            onKeyDown={handleKeyDown}
+            className="prismatic-rim h-[176px] w-[54px] rounded-full shadow-2xl shadow-black/80 outline-none focus-visible:ring-2 focus-visible:ring-[#FC8019]/50"
           >
-            {activeLang.label}
-          </span>
+            <div className="relative flex h-full w-full flex-col items-center justify-center overflow-hidden rounded-full border border-white/15 bg-[#090A0E]/95 backdrop-blur-2xl">
+              {/* Active center Swiggy-orange selector lens */}
+              <div
+                className="pointer-events-none absolute inset-x-0 top-1/2 h-[34px] -translate-y-1/2 border-y border-[#FC8019]/45 bg-[#FC8019]/18"
+                aria-hidden="true"
+              />
+
+              {/* Vertical drum with top/bottom fade mask */}
+              <div className="relative flex h-full w-full flex-col items-center justify-center [mask-image:linear-gradient(to_bottom,transparent,black_20%,black_80%,transparent)]">
+                {OFFSETS.map((offset) => {
+                  const idx = wrapIndex(activeIndex + offset, WHEEL_LANGUAGES.length);
+                  const lang = WHEEL_LANGUAGES[idx];
+                  const isCenter = offset === 0;
+                  const abs = Math.abs(offset);
+
+                  const tiltDeg = reducedMotion ? 0 : offset * -24;
+                  const scale = isCenter ? 1.05 : abs === 1 ? 0.9 : 0.75;
+                  const opacity = isCenter ? 1 : abs === 1 ? 0.6 : 0.25;
+                  const translateY = offset * SLOT_HEIGHT;
+
+                  return (
+                    <button
+                      key={`${offset}-${lang.id}`}
+                      type="button"
+                      role="option"
+                      aria-selected={isCenter}
+                      onClick={() => {
+                        if (isCenter) {
+                          setOpen(false);
+                        } else {
+                          onChange(lang);
+                        }
+                      }}
+                      className={`absolute left-0 right-0 flex h-[32px] cursor-pointer items-center justify-center text-sm ${
+                        reducedMotion ? "" : "transition-all duration-150 ease-out"
+                      } ${
+                        isCenter
+                          ? "font-semibold text-white"
+                          : abs === 1
+                            ? "font-medium text-white/70 hover:text-white"
+                            : "font-normal text-white/35 hover:text-white/70"
+                      }`}
+                      style={{
+                        opacity,
+                        transform: reducedMotion
+                          ? `translateY(${translateY}px) scale(${scale})`
+                          : `translateY(${translateY}px) perspective(180px) rotateX(${tiltDeg}deg) scale(${scale})`,
+                      }}
+                    >
+                      {lang.code}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Floating tooltip pill showing full language name */}
+            <span
+              className="pointer-events-none absolute left-[64px] top-1/2 -translate-y-1/2 whitespace-nowrap rounded-full border border-white/[0.12] bg-[#0B0C10]/95 px-2.5 py-1 text-[11px] font-medium text-white/90 shadow-xl backdrop-blur-xl"
+              aria-hidden="true"
+            >
+              {activeLang.label}
+            </span>
+          </div>
         </div>
       )}
 
