@@ -454,8 +454,6 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
         onNavigate={onNavigate}
         profile={profile}
         contextInfo={contextInfo}
-        language={language}
-        onLanguageChange={handleLanguageChange}
         onQuickProfileChange={handleQuickProfileChange}
         cartCount={cartItemCount}
         wiretapActive={traces.length > 0 || securityEvents.length > 0}

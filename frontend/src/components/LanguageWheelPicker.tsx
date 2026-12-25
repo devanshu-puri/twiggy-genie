@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type TouchEvent, type WheelEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type PointerEvent,
+} from "react";
 
 export interface WheelLanguage {
   id: "en" | "hi" | "kn" | "te" | "ta";
@@ -46,119 +53,387 @@ export const WHEEL_LANGUAGES: WheelLanguage[] = [
   },
 ];
 
-const OFFSETS = [-2, -1, 0, 1, 2] as const;
-const SLOT_HEIGHT = 32;
-const WHEEL_THROTTLE_MS = 110;
-const TOUCH_STEP_PX = 28;
+const COUNT = WHEEL_LANGUAGES.length;
+const SLOT_HEIGHT = 34;
+const OFFSETS = [-3, -2, -1, 0, 1, 2, 3] as const;
+const TAP_THRESHOLD_PX = 6;
 
 interface Props {
   value: WheelLanguage["id"];
   onChange: (lang: WheelLanguage) => void;
 }
 
-function wrapIndex(index: number, length: number): number {
-  return ((index % length) + length) % length;
+function wrapIndex(index: number): number {
+  return ((index % COUNT) + COUNT) % COUNT;
 }
 
 export default function LanguageWheelPicker({ value, onChange }: Props) {
   const [open, setOpen] = useState(false);
   const [hovered, setHovered] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(false);
-  const rootRef = useRef<HTMLDivElement>(null);
-  const lastWheelRef = useRef(0);
-  const touchStartYRef = useRef<number | null>(null);
 
-  const activeIndex = Math.max(
+  const initialIdx = Math.max(
     0,
     WHEEL_LANGUAGES.findIndex((lang) => lang.id === value),
   );
-  const activeLang = WHEEL_LANGUAGES[activeIndex];
+  const [renderPos, setRenderPos] = useState<number>(initialIdx);
+
+  const capsuleRef = useRef<HTMLDivElement>(null);
+  const posRef = useRef<number>(initialIdx);
+  const velRef = useRef<number>(0);
+  const targetRef = useRef<number | null>(null);
+  const rafRef = useRef<number>(0);
+  const lastFrameTimeRef = useRef<number>(0);
+  const committedIdxRef = useRef<number>(initialIdx);
+  const onChangeRef = useRef(onChange);
+  const reducedMotionRef = useRef(false);
+
+  // Drag state refs (pointer + touch unified cleanly).
+  const draggingRef = useRef(false);
+  const lastYRef = useRef(0);
+  const dragDistanceRef = useRef(0);
+
+  useEffect(() => {
+    onChangeRef.current = onChange;
+  }, [onChange]);
 
   useEffect(() => {
     if (typeof window === "undefined" || !window.matchMedia) return;
     const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
     setReducedMotion(mq.matches);
-    const listener = (ev: MediaQueryListEvent) => setReducedMotion(ev.matches);
+    reducedMotionRef.current = mq.matches;
+    const listener = (ev: MediaQueryListEvent) => {
+      setReducedMotion(ev.matches);
+      reducedMotionRef.current = ev.matches;
+    };
     mq.addEventListener("change", listener);
     return () => mq.removeEventListener("change", listener);
   }, []);
 
+  const commitBoundary = useCallback((pos: number) => {
+    const wrapped = wrapIndex(Math.round(pos));
+    if (wrapped !== committedIdxRef.current) {
+      committedIdxRef.current = wrapped;
+      if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+        try {
+          navigator.vibrate(6);
+        } catch {
+          // Ignore unsupported vibrate errors
+        }
+      }
+      onChangeRef.current(WHEEL_LANGUAGES[wrapped]);
+    }
+  }, []);
+
+  const stopAnimation = useCallback(() => {
+    if (rafRef.current) {
+      window.cancelAnimationFrame(rafRef.current);
+      rafRef.current = 0;
+    }
+    lastFrameTimeRef.current = 0;
+  }, []);
+
+  const startLoop = useCallback(() => {
+    if (rafRef.current) return;
+    lastFrameTimeRef.current = performance.now();
+
+    const step = (now: number) => {
+      const dt = Math.min(48, Math.max(4, now - (lastFrameTimeRef.current || now)));
+      lastFrameTimeRef.current = now;
+      const frameScale = dt / 16.6667;
+
+      if (draggingRef.current) {
+        rafRef.current = 0;
+        return;
+      }
+
+      if (targetRef.current !== null) {
+        // Explicit spring-ease toward tapped/keyboard target.
+        const diff = targetRef.current - posRef.current;
+        if (Math.abs(diff) < 0.002) {
+          posRef.current = targetRef.current;
+          targetRef.current = null;
+          velRef.current = 0;
+          setRenderPos(posRef.current);
+          commitBoundary(posRef.current);
+          rafRef.current = 0;
+          return;
+        }
+        const ease = 1 - Math.pow(1 - 0.22, frameScale);
+        posRef.current += diff * ease;
+        setRenderPos(posRef.current);
+        commitBoundary(posRef.current);
+        rafRef.current = window.requestAnimationFrame(step);
+        return;
+      }
+
+      // Momentum inertia decay (0.92 per 16ms frame).
+      if (Math.abs(velRef.current) >= 0.015) {
+        posRef.current += velRef.current * frameScale;
+        velRef.current *= Math.pow(0.92, frameScale);
+        setRenderPos(posRef.current);
+        commitBoundary(posRef.current);
+        rafRef.current = window.requestAnimationFrame(step);
+        return;
+      }
+
+      // Magnetic snap to nearest integer slot.
+      velRef.current = 0;
+      const snapTarget = Math.round(posRef.current);
+      const snapDiff = snapTarget - posRef.current;
+      if (Math.abs(snapDiff) < 0.002) {
+        posRef.current = snapTarget;
+        setRenderPos(posRef.current);
+        commitBoundary(posRef.current);
+        rafRef.current = 0;
+        return;
+      }
+      const ease = 1 - Math.pow(1 - 0.22, frameScale);
+      posRef.current += snapDiff * ease;
+      setRenderPos(posRef.current);
+      commitBoundary(posRef.current);
+      rafRef.current = window.requestAnimationFrame(step);
+    };
+
+    rafRef.current = window.requestAnimationFrame(step);
+  }, [commitBoundary]);
+
+  const animateToVirtualSlot = useCallback(
+    (virtualSlot: number) => {
+      velRef.current = 0;
+      if (reducedMotionRef.current) {
+        posRef.current = virtualSlot;
+        targetRef.current = null;
+        setRenderPos(virtualSlot);
+        commitBoundary(virtualSlot);
+        return;
+      }
+      targetRef.current = virtualSlot;
+      startLoop();
+    },
+    [commitBoundary, startLoop],
+  );
+
+  // Sync external value changes when not actively dragging/animating.
+  useEffect(() => {
+    const extIdx = Math.max(
+      0,
+      WHEEL_LANGUAGES.findIndex((lang) => lang.id === value),
+    );
+    if (extIdx === committedIdxRef.current) return;
+    committedIdxRef.current = extIdx;
+    // Choose shortest wrapped distance from current float position.
+    const currentWrapped = wrapIndex(Math.round(posRef.current));
+    let delta = extIdx - currentWrapped;
+    if (delta > COUNT / 2) delta -= COUNT;
+    if (delta < -COUNT / 2) delta += COUNT;
+    const nextPos = Math.round(posRef.current) + delta;
+    stopAnimation();
+    posRef.current = nextPos;
+    targetRef.current = null;
+    velRef.current = 0;
+    setRenderPos(nextPos);
+  }, [value, stopAnimation]);
+
+  // Clean up animation frame on unmount.
+  useEffect(() => stopAnimation, [stopAnimation]);
+
+  // Close on Escape while open.
   useEffect(() => {
     if (!open) return;
-    const onPointerDown = (ev: MouseEvent) => {
-      if (rootRef.current && !rootRef.current.contains(ev.target as Node)) {
-        setOpen(false);
-      }
-    };
     const onEscape = (ev: globalThis.KeyboardEvent) => {
       if (ev.key === "Escape") setOpen(false);
     };
-    document.addEventListener("mousedown", onPointerDown);
     document.addEventListener("keydown", onEscape);
-    return () => {
-      document.removeEventListener("mousedown", onPointerDown);
-      document.removeEventListener("keydown", onEscape);
-    };
+    return () => document.removeEventListener("keydown", onEscape);
   }, [open]);
 
-  const stepIndex = (delta: number) => {
-    const nextIdx = wrapIndex(activeIndex + delta, WHEEL_LANGUAGES.length);
-    onChange(WHEEL_LANGUAGES[nextIdx]);
-  };
-
-  const handleWheel = (ev: WheelEvent<HTMLDivElement>) => {
+  // Non-passive native DOM listeners so page NEVER scrolls while wheel/touching capsule.
+  useEffect(() => {
     if (!open) return;
-    ev.preventDefault();
-    const now = performance.now();
-    if (now - lastWheelRef.current < WHEEL_THROTTLE_MS) return;
-    if (Math.abs(ev.deltaY) < 4) return;
-    lastWheelRef.current = now;
-    stepIndex(ev.deltaY > 0 ? 1 : -1);
+    const el = capsuleRef.current;
+    if (!el) return;
+
+    const onWheel = (ev: globalThis.WheelEvent) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (Math.abs(ev.deltaY) < 0.5) return;
+      targetRef.current = null;
+      if (reducedMotionRef.current) {
+        const next = Math.round(posRef.current) + (ev.deltaY > 0 ? 1 : -1);
+        posRef.current = next;
+        setRenderPos(next);
+        commitBoundary(next);
+        return;
+      }
+      const deltaSlots = Math.max(-0.85, Math.min(0.85, ev.deltaY / 140));
+      posRef.current += deltaSlots;
+      velRef.current = velRef.current * 0.45 + deltaSlots * 0.55;
+      setRenderPos(posRef.current);
+      commitBoundary(posRef.current);
+      startLoop();
+    };
+
+    const onTouchStart = (ev: globalThis.TouchEvent) => {
+      ev.stopPropagation();
+      const y = ev.touches[0]?.clientY;
+      if (y === undefined) return;
+      stopAnimation();
+      draggingRef.current = true;
+      targetRef.current = null;
+      lastYRef.current = y;
+      dragDistanceRef.current = 0;
+      velRef.current = 0;
+    };
+
+    const onTouchMove = (ev: globalThis.TouchEvent) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (!draggingRef.current) return;
+      const y = ev.touches[0]?.clientY;
+      if (y === undefined) return;
+      const dy = y - lastYRef.current;
+      lastYRef.current = y;
+      dragDistanceRef.current += Math.abs(dy);
+      const deltaSlots = -dy / SLOT_HEIGHT;
+      posRef.current += deltaSlots;
+      // Exponential moving average velocity in slots/frame.
+      velRef.current = velRef.current * 0.55 + deltaSlots * 0.45;
+      setRenderPos(posRef.current);
+      commitBoundary(posRef.current);
+    };
+
+    const onTouchEnd = (ev: globalThis.TouchEvent) => {
+      ev.stopPropagation();
+      if (!draggingRef.current) return;
+      draggingRef.current = false;
+      if (reducedMotionRef.current) {
+        const snap = Math.round(posRef.current);
+        posRef.current = snap;
+        velRef.current = 0;
+        setRenderPos(snap);
+        commitBoundary(snap);
+      } else {
+        startLoop();
+      }
+    };
+
+    el.addEventListener("wheel", onWheel, { passive: false });
+    el.addEventListener("touchstart", onTouchStart, { passive: true });
+    el.addEventListener("touchmove", onTouchMove, { passive: false });
+    el.addEventListener("touchend", onTouchEnd, { passive: true });
+    el.addEventListener("touchcancel", onTouchEnd, { passive: true });
+
+    return () => {
+      el.removeEventListener("wheel", onWheel);
+      el.removeEventListener("touchstart", onTouchStart);
+      el.removeEventListener("touchmove", onTouchMove);
+      el.removeEventListener("touchend", onTouchEnd);
+      el.removeEventListener("touchcancel", onTouchEnd);
+    };
+  }, [open, commitBoundary, startLoop, stopAnimation]);
+
+  // Desktop pointer drag (mouse click-drag inside wheel).
+  const handlePointerDown = (ev: PointerEvent<HTMLDivElement>) => {
+    if (ev.pointerType === "touch") return; // handled by native non-passive touch listeners
+    stopAnimation();
+    draggingRef.current = true;
+    targetRef.current = null;
+    lastYRef.current = ev.clientY;
+    dragDistanceRef.current = 0;
+    velRef.current = 0;
+    ev.currentTarget.setPointerCapture(ev.pointerId);
   };
 
-  const handleTouchStart = (ev: TouchEvent<HTMLDivElement>) => {
-    touchStartYRef.current = ev.touches[0]?.clientY ?? null;
+  const handlePointerMove = (ev: PointerEvent<HTMLDivElement>) => {
+    if (ev.pointerType === "touch" || !draggingRef.current) return;
+    const dy = ev.clientY - lastYRef.current;
+    lastYRef.current = ev.clientY;
+    dragDistanceRef.current += Math.abs(dy);
+    const deltaSlots = -dy / SLOT_HEIGHT;
+    posRef.current += deltaSlots;
+    velRef.current = velRef.current * 0.55 + deltaSlots * 0.45;
+    setRenderPos(posRef.current);
+    commitBoundary(posRef.current);
   };
 
-  const handleTouchMove = (ev: TouchEvent<HTMLDivElement>) => {
-    if (touchStartYRef.current === null) return;
-    const currentY = ev.touches[0]?.clientY ?? touchStartYRef.current;
-    const diff = touchStartYRef.current - currentY;
-    if (Math.abs(diff) >= TOUCH_STEP_PX) {
-      stepIndex(diff > 0 ? 1 : -1);
-      touchStartYRef.current = currentY;
+  const handlePointerUp = (ev: PointerEvent<HTMLDivElement>) => {
+    if (ev.pointerType === "touch" || !draggingRef.current) return;
+    draggingRef.current = false;
+    try {
+      ev.currentTarget.releasePointerCapture(ev.pointerId);
+    } catch {
+      // Ignore if capture already released
     }
-  };
-
-  const handleTouchEnd = () => {
-    touchStartYRef.current = null;
+    if (dragDistanceRef.current >= TAP_THRESHOLD_PX) {
+      startLoop();
+    }
   };
 
   const handleKeyDown = (ev: KeyboardEvent<HTMLDivElement>) => {
     if (ev.key === "ArrowUp") {
       ev.preventDefault();
-      stepIndex(-1);
+      animateToVirtualSlot(Math.round(posRef.current) - 1);
     } else if (ev.key === "ArrowDown") {
       ev.preventDefault();
-      stepIndex(1);
+      animateToVirtualSlot(Math.round(posRef.current) + 1);
     } else if (ev.key === "Enter" || ev.key === "Escape") {
       ev.preventDefault();
       setOpen(false);
     }
   };
 
+  const handleSlotClick = (virtualSlot: number, isCenter: boolean) => {
+    // Ignore accidental click fired at end of a drag/swipe gesture.
+    if (dragDistanceRef.current >= TAP_THRESHOLD_PX) {
+      dragDistanceRef.current = 0;
+      return;
+    }
+    if (isCenter) {
+      setOpen(false);
+    } else {
+      animateToVirtualSlot(virtualSlot);
+    }
+  };
+
+  const roundedCenter = Math.round(renderPos);
+  const activeLang = WHEEL_LANGUAGES[wrapIndex(roundedCenter)];
+
   return (
     <div
-      ref={rootRef}
       className="relative h-11 w-11 shrink-0"
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
     >
+      {/* Invisible full-screen click-away backdrop eliminating stray page scroll */}
+      {open ? (
+        <div
+          className="fixed inset-0 z-30 touch-none"
+          aria-hidden="true"
+          onClick={() => setOpen(false)}
+          onWheel={(ev) => {
+            ev.preventDefault();
+            setOpen(false);
+          }}
+        />
+      ) : null}
+
       {/* Collapsed 44x44 obsidian liquid glass circle */}
       {!open ? (
         <button
           type="button"
-          onClick={() => setOpen(true)}
+          onClick={() => {
+            const idx = Math.max(
+              0,
+              WHEEL_LANGUAGES.findIndex((lang) => lang.id === value),
+            );
+            posRef.current = idx;
+            committedIdxRef.current = idx;
+            targetRef.current = null;
+            velRef.current = 0;
+            setRenderPos(idx);
+            setOpen(true);
+          }}
           aria-label={`Select language (current: ${activeLang.label})`}
           aria-haspopup="listbox"
           aria-expanded={open}
@@ -178,15 +453,16 @@ export default function LanguageWheelPicker({ value, onChange }: Props) {
         /* Expanded vertical frosted capsule growing UPWARD */
         <div className="absolute -left-[5px] bottom-0 z-40">
           <div
+            ref={capsuleRef}
             role="listbox"
             aria-label="Language wheel picker"
             tabIndex={0}
-            onWheel={handleWheel}
-            onTouchStart={handleTouchStart}
-            onTouchMove={handleTouchMove}
-            onTouchEnd={handleTouchEnd}
+            onPointerDown={handlePointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerUp={handlePointerUp}
+            onPointerCancel={handlePointerUp}
             onKeyDown={handleKeyDown}
-            className="prismatic-rim h-[176px] w-[54px] rounded-full shadow-2xl shadow-black/80 outline-none focus-visible:ring-2 focus-visible:ring-[#FC8019]/50"
+            className="prismatic-rim h-[176px] w-[54px] touch-none select-none overscroll-contain rounded-full shadow-2xl shadow-black/80 outline-none focus-visible:ring-2 focus-visible:ring-[#FC8019]/50"
           >
             <div className="relative flex h-full w-full flex-col items-center justify-center overflow-hidden rounded-full border border-white/15 bg-[#090A0E]/95 backdrop-blur-2xl">
               {/* Active center Swiggy-orange selector lens */}
@@ -195,46 +471,37 @@ export default function LanguageWheelPicker({ value, onChange }: Props) {
                 aria-hidden="true"
               />
 
-              {/* Vertical drum with top/bottom fade mask */}
+              {/* Continuous 3D vertical drum (-3..+3 around rounded position) */}
               <div className="relative flex h-full w-full flex-col items-center justify-center [mask-image:linear-gradient(to_bottom,transparent,black_20%,black_80%,transparent)]">
                 {OFFSETS.map((offset) => {
-                  const idx = wrapIndex(activeIndex + offset, WHEEL_LANGUAGES.length);
-                  const lang = WHEEL_LANGUAGES[idx];
-                  const isCenter = offset === 0;
-                  const abs = Math.abs(offset);
+                  const virtualSlot = roundedCenter + offset;
+                  const lang = WHEEL_LANGUAGES[wrapIndex(virtualSlot)];
+                  const d = virtualSlot - renderPos;
+                  const absD = Math.abs(d);
+                  const isCenter = absD < 0.35;
 
-                  const tiltDeg = reducedMotion ? 0 : offset * -24;
-                  const scale = isCenter ? 1.05 : abs === 1 ? 0.9 : 0.75;
-                  const opacity = isCenter ? 1 : abs === 1 ? 0.6 : 0.25;
-                  const translateY = offset * SLOT_HEIGHT;
+                  const translateY = d * SLOT_HEIGHT;
+                  const rotateX = reducedMotion
+                    ? 0
+                    : Math.max(-65, Math.min(65, -d * 24));
+                  const scale = Math.max(0.7, 1.06 - absD * 0.14);
+                  const opacity = Math.max(0, 1 - absD * 0.36);
 
                   return (
                     <button
-                      key={`${offset}-${lang.id}`}
+                      key={virtualSlot}
                       type="button"
                       role="option"
                       aria-selected={isCenter}
-                      onClick={() => {
-                        if (isCenter) {
-                          setOpen(false);
-                        } else {
-                          onChange(lang);
-                        }
-                      }}
-                      className={`absolute left-0 right-0 flex h-[32px] cursor-pointer items-center justify-center text-sm ${
-                        reducedMotion ? "" : "transition-all duration-150 ease-out"
-                      } ${
-                        isCenter
-                          ? "font-semibold text-white"
-                          : abs === 1
-                            ? "font-medium text-white/70 hover:text-white"
-                            : "font-normal text-white/35 hover:text-white/70"
+                      onClick={() => handleSlotClick(virtualSlot, offset === 0 && absD < 0.4)}
+                      className={`absolute left-0 right-0 flex h-[34px] cursor-pointer items-center justify-center text-sm will-change-transform ${
+                        isCenter ? "font-semibold text-white" : "font-medium text-white/80"
                       }`}
                       style={{
                         opacity,
                         transform: reducedMotion
                           ? `translateY(${translateY}px) scale(${scale})`
-                          : `translateY(${translateY}px) perspective(180px) rotateX(${tiltDeg}deg) scale(${scale})`,
+                          : `translateY(${translateY}px) perspective(180px) rotateX(${rotateX}deg) scale(${scale})`,
                       }}
                     >
                       {lang.code}

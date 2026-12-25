@@ -3,7 +3,6 @@ import {
   BarChart3,
   ChevronDown,
   CloudSun,
-  Globe,
   LogOut,
   MapPin,
   Menu,
@@ -23,12 +22,7 @@ import {
   type DietType,
   type UserProfile,
 } from "../lib/api";
-import {
-  LANGUAGE_OPTIONS,
-  getLanguageOption,
-  shortMealLabel,
-  type LanguageCode,
-} from "../lib/i18n";
+import { shortMealLabel } from "../lib/i18n";
 
 export type AppRouteKey = "genie" | "break-it" | "group" | "evals";
 
@@ -37,8 +31,6 @@ interface Props {
   onNavigate: (path: string) => void;
   profile?: UserProfile;
   contextInfo?: ContextSuggestions | null;
-  language?: LanguageCode;
-  onLanguageChange?: (lang: LanguageCode) => void;
   onQuickProfileChange?: (updates: Partial<{ city: string; diet: DietType }>) => Promise<void>;
   cartCount?: number;
   wiretapActive?: boolean;
@@ -74,8 +66,6 @@ export default function AppHeader({
   onNavigate,
   profile,
   contextInfo,
-  language = "en",
-  onLanguageChange,
   onQuickProfileChange,
   cartCount = 0,
   wiretapActive = false,
@@ -89,8 +79,7 @@ export default function AppHeader({
   const [updatingPref, setUpdatingPref] = useState(false);
   const popoverRef = useRef<HTMLDivElement>(null);
 
-  const langOpt = getLanguageOption(language);
-  const hasQuickPrefs = Boolean(profile && (onQuickProfileChange || onLanguageChange));
+  const hasQuickPrefs = Boolean(profile && onQuickProfileChange);
 
   useEffect(() => {
     if (!prefsOpen) return;
@@ -147,15 +136,13 @@ export default function AppHeader({
               onClick={() => setPrefsOpen((open) => !open)}
               className="hidden cursor-pointer items-center gap-1.5 rounded-full border border-white/[0.08] bg-white/[0.04] px-2.5 py-1 text-[11px] font-medium text-white/80 backdrop-blur-xl transition hover:border-[#FC8019]/40 hover:bg-white/[0.08] hover:text-white xl:inline-flex"
               aria-expanded={prefsOpen}
-              aria-label="Change location, diet, and language"
+              aria-label="Change location and diet"
             >
               <MapPin className="h-3 w-3 text-[#FC8019]" />
               <span>{profile.city}</span>
               <span className="text-white/25">·</span>
               <span className={`h-1.5 w-1.5 rounded-full ${DIET_DOT[profile.diet]}`} />
               <span>{DIET_LABEL[profile.diet]}</span>
-              <span className="text-white/25">·</span>
-              <span className="text-white/65">{langOpt.shortLabel}</span>
               <ChevronDown
                 className={`h-3 w-3 text-white/45 transition-transform duration-150 ${
                   prefsOpen ? "rotate-180" : ""
@@ -219,35 +206,6 @@ export default function AppHeader({
                   })}
                 </div>
               </div>
-
-              {/* Language (Display + Voice) */}
-              {onLanguageChange ? (
-                <div>
-                  <p className="mb-1.5 flex items-center gap-1.5 text-[11px] font-medium text-[var(--text-muted)]">
-                    <Globe className="h-3 w-3 text-[#FC8019]" />
-                    Language &amp; Voice
-                  </p>
-                  <div className="flex flex-wrap gap-1.5">
-                    {LANGUAGE_OPTIONS.map((opt) => {
-                      const active = language === opt.code;
-                      return (
-                        <button
-                          key={opt.code}
-                          type="button"
-                          onClick={() => onLanguageChange(opt.code)}
-                          className={`cursor-pointer rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
-                            active
-                              ? "border-[#FC8019]/50 bg-[#FC8019]/15 text-[#FFD1B3]"
-                              : "border-white/[0.08] bg-white/[0.03] text-white/70 hover:bg-white/[0.08] hover:text-white"
-                          }`}
-                        >
-                          {opt.nativeLabel}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              ) : null}
 
               {onOpenProfile ? (
                 <button
@@ -424,31 +382,6 @@ export default function AppHeader({
                   );
                 })}
               </nav>
-
-              {onLanguageChange ? (
-                <div className="border-t border-white/[0.08] pt-4">
-                  <p className="mb-2 flex items-center gap-1.5 text-[11px] font-medium text-[var(--text-muted)]">
-                    <Globe className="h-3 w-3 text-[#FC8019]" />
-                    Language &amp; Voice
-                  </p>
-                  <div className="flex flex-wrap gap-1.5">
-                    {LANGUAGE_OPTIONS.map((opt) => (
-                      <button
-                        key={opt.code}
-                        type="button"
-                        onClick={() => onLanguageChange(opt.code)}
-                        className={`cursor-pointer rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
-                          language === opt.code
-                            ? "border-[#FC8019]/50 bg-[#FC8019]/15 text-[#FFD1B3]"
-                            : "border-white/[0.08] bg-white/[0.03] text-white/70"
-                        }`}
-                      >
-                        {opt.nativeLabel}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              ) : null}
             </div>
 
             <div className="space-y-2 border-t border-white/[0.08] pt-3">
