@@ -137,7 +137,7 @@ export default function App() {
           <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-[#FF5200] to-[#FC8019] text-white shadow-[0_0_24px_rgba(255,82,0,0.45)] ring-1 ring-white/25">
             <ShieldCheck className="h-5 w-5" />
           </div>
-          <span className="font-display text-xl font-semibold text-[var(--text-primary)]">
+          <span className="text-lg font-bold tracking-tight text-[var(--text-primary)]">
             Twiggy Genie
           </span>
         </div>

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { ArrowLeft, Plus, Users } from "lucide-react";
+import { Plus, Users } from "lucide-react";
+import AppHeader from "../components/AppHeader";
 import {
   ALLERGENS,
   DIETS,
@@ -102,26 +103,20 @@ export default function GroupOrderPage({ codeFromRoute, auth, onNavigate }: Prop
   };
 
   return (
-    <main className="mx-auto min-h-screen max-w-5xl px-6 py-8">
-      <header className="mb-8 flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <button
-            type="button"
-            onClick={() => onNavigate("/")}
-            className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            Back to Genie
-          </button>
-          <h1 className="font-display mt-1 flex items-center gap-2 text-3xl font-bold text-[var(--text-primary)]">
-            <Users className="h-6 w-6 text-[#FC8019]" />
-            Group orders {group ? `· ${group.code}` : ""}
-          </h1>
-          <p className="text-sm text-[var(--text-muted)]">
-            Every dish is checked against the individual member&apos;s diet and allergen rules with
-            an automatic split bill.
-          </p>
-        </div>
+    <div className="flex min-h-dvh flex-col">
+      <AppHeader activeRoute="group" onNavigate={onNavigate} profile={auth?.user.profile} />
+      <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-6 lg:px-6">
+        <header className="mb-8 flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight text-white sm:text-3xl">
+              <Users className="h-6 w-6 text-[#FC8019]" />
+              Group orders {group ? `· ${group.code}` : ""}
+            </h1>
+            <p className="mt-1 text-sm text-[var(--text-muted)]">
+              Every dish is checked against the individual member&apos;s diet and allergen rules with
+              an automatic split bill.
+            </p>
+          </div>
 
         {!group ? (
           <button
@@ -312,6 +307,7 @@ export default function GroupOrderPage({ codeFromRoute, auth, onNavigate }: Prop
           )}
         </section>
       </div>
-    </main>
+      </main>
+    </div>
   );
 }

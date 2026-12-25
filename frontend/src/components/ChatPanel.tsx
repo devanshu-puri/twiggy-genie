@@ -2,13 +2,13 @@ import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode }
 import {
   ArrowUp,
   ChevronDown,
-  Clock,
   Flame,
   Mic,
   MicOff,
-  ShieldAlert,
+  Moon,
   Sparkles,
   Square,
+  Utensils,
   Volume2,
   X,
   Zap,
@@ -152,6 +152,7 @@ interface Props {
   onConfirm: () => void;
   onCancelPreview: () => void;
   contextChips?: string[];
+  mobileMiniCartBar?: ReactNode;
 }
 
 const QUICK_CHIPS = [
@@ -206,7 +207,7 @@ function ToolTracePill({ toolTrace }: { toolTrace: ToolTraceEntry[] }) {
   );
 }
 
-const BENTO_ICONS = [Flame, Clock, ShieldAlert, Sparkles] as const;
+const BENTO_ICONS = [Flame, Moon, Utensils, Sparkles] as const;
 
 export default function ChatPanel({
   authToken,
@@ -226,6 +227,7 @@ export default function ChatPanel({
   onConfirm,
   onCancelPreview,
   contextChips,
+  mobileMiniCartBar,
 }: Props) {
   const firstName = (userName ?? "there").trim().split(/\s+/)[0] || "there";
   const [draft, setDraft] = useState("");
@@ -337,55 +339,49 @@ export default function ChatPanel({
   };
 
   return (
-    <section className="flex h-[calc(100vh-8.25rem)] min-h-[520px] flex-col lg:h-full">
-      <div className="flex-1 space-y-4 overflow-y-auto px-1 py-4 sm:px-2 sm:py-5">
-        {messages.length === 0 ? (
-          <div className="flex h-full flex-col items-center justify-center gap-6 px-2 text-center">
-            <div className="flex flex-col items-center gap-3">
-              <div className="genie-orb flex h-12 w-12 items-center justify-center rounded-full p-[2px] shadow-[0_0_32px_rgba(255,82,0,0.42)]">
-                <div className="flex h-full w-full items-center justify-center rounded-full bg-[#06070A] text-base text-[#FFB088]">
-                  ✦
-                </div>
+    <section className="flex h-full min-h-0 flex-col">
+      <div className="flex-1 overflow-y-auto px-1 py-4 sm:px-2 sm:py-5">
+        <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col gap-4">
+          {messages.length === 0 ? (
+            <div className="my-auto flex flex-col items-center justify-center gap-6 px-2 text-center">
+              <AgentStatusPill state="thinking" label="Genie ready" />
+
+              <div>
+                <h1 className="text-3xl font-extrabold tracking-tight text-white sm:text-5xl">
+                  Hey{" "}
+                  <span className="bg-gradient-to-r from-[#FFD1B3] via-[#FC8019] to-[#FF5200] bg-clip-text text-transparent">
+                    {firstName}
+                  </span>
+                  , what are we eating?
+                </h1>
+                <p className="mx-auto mt-3 max-w-md text-sm leading-relaxed text-[var(--text-muted)]">
+                  Diet, allergens, and address are enforced in code over <code>/mcp</code>. Compare
+                  safely and approve the Trust Receipt before placing any order.
+                </p>
               </div>
-              <AgentStatusPill state="thinking" label="Genie ready" compact />
-            </div>
 
-            <div>
-              <h2 className="font-display text-3xl font-semibold tracking-tight text-white sm:text-5xl">
-                Hey{" "}
-                <span className="bg-gradient-to-r from-[#FFD1B3] via-[#FC8019] to-[#FF5200] bg-clip-text text-transparent">
-                  {firstName}
-                </span>
-                , what are we eating?
-              </h2>
-              <p className="mx-auto mt-2.5 max-w-md text-sm leading-relaxed text-[var(--text-muted)]">
-                Diet, allergens, city, and address are locked in code. Compare safely over{" "}
-                <code>/mcp</code>, then approve the Trust Receipt before anything is ordered.
-              </p>
+              <div className="grid w-full max-w-2xl grid-cols-1 gap-2.5 min-[360px]:grid-cols-2 sm:gap-3">
+                {chipList.slice(0, 4).map((chip, idx) => {
+                  const Icon = BENTO_ICONS[idx % BENTO_ICONS.length];
+                  return (
+                    <button
+                      key={chip}
+                      type="button"
+                      onClick={() => onSend(chip)}
+                      className="group glass-card-hover flex min-h-[96px] cursor-pointer flex-col justify-between rounded-2xl border border-white/[0.08] bg-white/[0.04] p-3.5 text-left backdrop-blur-xl sm:min-h-[108px] sm:p-4"
+                    >
+                      <span className="text-[13px] font-medium leading-snug text-[var(--text-primary)] group-hover:text-white sm:text-sm">
+                        {chip}
+                      </span>
+                      <span className="mt-3 inline-flex h-8 w-8 items-center justify-center rounded-full border border-white/[0.08] bg-[#06070A]/90 text-[#FC8019] transition group-hover:border-[#FC8019]/40 group-hover:text-[#FFB088]">
+                        <Icon className="h-4 w-4" />
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-
-            <div className="grid w-full max-w-2xl grid-cols-1 gap-3 sm:grid-cols-2">
-              {chipList.slice(0, 4).map((chip, idx) => {
-                const Icon = BENTO_ICONS[idx % BENTO_ICONS.length];
-                return (
-                  <button
-                    key={chip}
-                    type="button"
-                    onClick={() => onSend(chip)}
-                    className="group glass-card-hover flex min-h-[96px] cursor-pointer flex-col justify-between rounded-2xl border border-white/[0.08] bg-white/[0.04] p-4 text-left backdrop-blur-xl"
-                  >
-                    <span className="text-sm font-medium leading-snug text-[var(--text-primary)] group-hover:text-white">
-                      {chip}
-                    </span>
-                    <span className="mt-3 inline-flex h-8 w-8 items-center justify-center rounded-full border border-white/[0.08] bg-[#06070A]/90 text-[#FC8019] transition group-hover:border-[#FC8019]/40 group-hover:text-[#FFB088]">
-                      <Icon className="h-4 w-4" />
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        ) : (
+          ) : (
           messages.map((msg) => {
             const isSpeaking = speakingId === msg.id;
             const hasCards = Boolean(msg.searchResults && msg.searchResults.length > 0);
@@ -485,48 +481,53 @@ export default function ChatPanel({
             );
           })
         )}
-        <div ref={endRef} />
+          <div ref={endRef} />
+        </div>
       </div>
 
       {selectedContext ? (
-        <div className="border-t border-white/10 bg-black/25 px-3.5 py-2.5">
-          <div className="mb-2 flex items-center justify-between gap-2">
-            <span className="truncate text-xs font-medium text-amber-200">
-              Asking about <strong className="text-white">{selectedContext.restaurant_name}</strong>
-              {selectedContext.dish_name ? ` · ${selectedContext.dish_name}` : ""}
-            </span>
-            <button
-              type="button"
-              onClick={onClearContext}
-              className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border border-white/12 bg-white/5 px-2 py-0.5 text-[11px] text-[var(--text-muted)] hover:text-white"
-              aria-label="Clear focused restaurant"
-            >
-              <X className="h-3 w-3" />
-              Clear
-            </button>
-          </div>
-          <div className="flex flex-wrap gap-1.5">
-            {CONTEXT_FOLLOW_UP_CHIPS.map((chip) => (
+        <div className="mx-auto w-full max-w-3xl px-1 pt-2 sm:px-2">
+          <div className="rounded-2xl border border-white/[0.08] bg-white/[0.04] px-3.5 py-2.5 backdrop-blur-xl">
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <span className="truncate text-xs font-medium text-[#FFB088]">
+                Asking about <strong className="text-white">{selectedContext.restaurant_name}</strong>
+                {selectedContext.dish_name ? ` · ${selectedContext.dish_name}` : ""}
+              </span>
               <button
-                key={chip}
                 type="button"
-                disabled={streaming}
-                onClick={() => onSend(chip)}
-                className="cursor-pointer rounded-full border border-white/12 bg-white/5 px-2.5 py-1 text-[11px] text-[var(--text-primary)] transition hover:border-amber-400/40 hover:bg-amber-400/10 disabled:opacity-50"
+                onClick={onClearContext}
+                className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border border-white/12 bg-white/5 px-2 py-0.5 text-[11px] text-[var(--text-muted)] hover:text-white"
+                aria-label="Clear focused restaurant"
               >
-                {chip}
+                <X className="h-3 w-3" />
+                Clear
               </button>
-            ))}
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {CONTEXT_FOLLOW_UP_CHIPS.map((chip) => (
+                <button
+                  key={chip}
+                  type="button"
+                  disabled={streaming}
+                  onClick={() => onSend(chip)}
+                  className="cursor-pointer rounded-full border border-white/12 bg-white/5 px-2.5 py-1 text-[11px] text-[var(--text-primary)] transition hover:border-[#FC8019]/40 hover:bg-[#FC8019]/12 disabled:opacity-50"
+                >
+                  {chip}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
       ) : null}
 
-      <div className="px-1 pt-2 sm:px-2">
+      <div className="mx-auto w-full max-w-3xl shrink-0 px-1 pt-2 sm:px-2">
         {streaming && messages.some((m) => m.role === "assistant" && m.content) ? (
           <div className="mb-2.5">
             <AgentStatusPill state={agentState} label={loadingStage || undefined} compact />
           </div>
         ) : null}
+
+        {mobileMiniCartBar}
 
         {showSuggestMenu ? (
           <div className="mb-2.5 flex flex-wrap gap-1.5">
@@ -549,7 +550,7 @@ export default function ChatPanel({
 
         <form
           onSubmit={handleSubmit}
-          className="flex items-center gap-2 rounded-full border border-white/[0.10] bg-[#090A0E]/85 px-3 py-2 shadow-2xl shadow-black/70 backdrop-blur-2xl transition focus-within:border-[#FC8019]/45"
+          className="flex items-center gap-2 rounded-full border border-white/[0.10] bg-[#090A0E]/85 px-2.5 py-2 shadow-2xl shadow-black/70 backdrop-blur-2xl transition focus-within:border-[#FC8019]/45"
         >
           {speechSupported ? (
             <>

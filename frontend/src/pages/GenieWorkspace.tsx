@@ -1,15 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  BarChart3,
-  CloudSun,
-  LogOut,
-  PanelRightClose,
-  PanelRightOpen,
-  ShieldAlert,
-  ShieldCheck,
-  SlidersHorizontal,
-  Users,
-} from "lucide-react";
+import { CloudSun, ShoppingBag, X } from "lucide-react";
 import {
   cancelOrderById,
   confirmPendingOrder,
@@ -32,6 +22,7 @@ import {
   type TrustReceiptPayload,
 } from "../lib/api";
 import type { AgentPillState } from "../components/AgentStatusPill";
+import AppHeader from "../components/AppHeader";
 import CartDrawer from "../components/CartDrawer";
 import ChatPanel, { type ChatBubble } from "../components/ChatPanel";
 import McpWiretapHud from "../components/McpWiretapHud";
@@ -63,7 +54,7 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
   const [agentState, setAgentState] = useState<AgentPillState>("thinking");
   const [activeResults, setActiveResults] = useState<SearchResultCard[]>([]);
   const [selectedContext, setSelectedContext] = useState<SelectedContext | null>(null);
-  const [mobilePanelOpen, setMobilePanelOpen] = useState(false);
+  const [mobileSheet, setMobileSheet] = useState<"cart" | "wiretap" | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
   const [cartBusy, setCartBusy] = useState(false);
   const [cart, setCart] = useState<Cart>(EMPTY_CART);
@@ -374,110 +365,74 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
   };
 
   const { profile } = auth.user;
+  const cartItemCount = cart.items.reduce((sum, i) => sum + i.quantity, 0);
+
+  // Deduplicated 4-card Bento prompts incorporating live weather/time context.
+  const isVegOrJain = profile.diet === "veg" || profile.diet === "jain";
+  const dishPrompt = isVegOrJain
+    ? "Kadhai paneer under ₹400 nearby"
+    : "Kadhai chicken under ₹400 nearby";
+  const contextualPrompt =
+    contextInfo?.suggestions?.[0] && contextInfo.suggestions[0] !== dishPrompt
+      ? contextInfo.suggestions[0]
+      : "Healthy lunch under ₹350";
+  const bentoPrompts = [
+    dishPrompt,
+    contextualPrompt,
+    "What to order at Royal Darbar 61",
+    "Something nice",
+  ];
+
+  const miniCartBar =
+    cartItemCount > 0 ? (
+      <button
+        type="button"
+        onClick={() => setMobileSheet("cart")}
+        className="mb-2 flex w-full cursor-pointer items-center justify-between rounded-full border border-[#FC8019]/40 bg-[#FC8019]/15 px-4 py-2 text-xs font-medium text-white shadow-lg backdrop-blur-xl lg:hidden"
+      >
+        <span className="inline-flex items-center gap-2">
+          <ShoppingBag className="h-3.5 w-3.5 text-[#FC8019]" />
+          <span className="font-mono tabular-nums">
+            {cartItemCount} {cartItemCount === 1 ? "item" : "items"} · ₹{cart.total}
+          </span>
+        </span>
+        <span className="font-semibold text-[#FFB088]">View Cart</span>
+      </button>
+    ) : null;
 
   return (
-    <div className="mx-auto flex min-h-screen max-w-7xl flex-col px-4 py-4 sm:px-6">
-      <header className="mb-3 flex flex-wrap items-center justify-between gap-3 bg-transparent py-1">
-        <div className="flex items-center gap-3">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-[#FF5200] to-[#FC8019] text-white shadow-[0_0_24px_rgba(255,82,0,0.42)] ring-1 ring-white/25">
-            <ShieldCheck className="h-5 w-5" />
-          </div>
-          <div>
-            <p className="font-display text-lg font-semibold leading-none text-[var(--text-primary)]">
-              Twiggy Genie
-            </p>
-            <p className="mt-0.5 text-xs text-white/60">
-              {profile.city} · {profile.diet}
-              {profile.allergens.length > 0 ? ` · no ${profile.allergens.join(", ")}` : ""}
-            </p>
-          </div>
-        </div>
+    <div className="flex h-dvh flex-col overflow-hidden bg-transparent">
+      <AppHeader
+        activeRoute="genie"
+        onNavigate={onNavigate}
+        profile={profile}
+        contextInfo={contextInfo}
+        cartCount={cartItemCount}
+        wiretapActive={traces.length > 0 || securityEvents.length > 0}
+        onOpenProfile={() => setShowProfile(true)}
+        onSignOut={onSignOut}
+        onOpenMobileCart={() => setMobileSheet("cart")}
+        onOpenMobileWiretap={() => setMobileSheet("wiretap")}
+      />
 
-        <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => onNavigate("/break-it")}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-white/[0.08] bg-white/[0.04] px-3 py-1.5 text-xs text-[var(--text-primary)] backdrop-blur-md transition hover:border-[#FC8019]/40 hover:bg-white/[0.08]"
-          >
-            <ShieldAlert className="h-3.5 w-3.5 text-[#FC8019]" />
-            Break-It
-          </button>
-          <button
-            type="button"
-            onClick={() => onNavigate("/group")}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-white/[0.08] bg-white/[0.04] px-3 py-1.5 text-xs text-[var(--text-primary)] backdrop-blur-md transition hover:border-emerald-400/40 hover:bg-white/[0.08]"
-          >
-            <Users className="h-3.5 w-3.5 text-emerald-400" />
-            Group
-          </button>
-          <button
-            type="button"
-            onClick={() => onNavigate("/evals")}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-white/[0.08] bg-white/[0.04] px-3 py-1.5 text-xs text-[var(--text-primary)] backdrop-blur-md transition hover:border-[#FC8019]/40 hover:bg-white/[0.08]"
-          >
-            <BarChart3 className="h-3.5 w-3.5 text-[#FFB088]" />
-            Evals
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowProfile(true)}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-white/[0.08] bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] backdrop-blur-md transition hover:bg-white/[0.08]"
-          >
-            <SlidersHorizontal className="h-3.5 w-3.5" />
-            Profile
-          </button>
-          <button
-            type="button"
-            onClick={() => setMobilePanelOpen((open) => !open)}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#FC8019]/40 bg-[#FC8019]/15 px-3 py-1.5 text-xs font-medium text-[#FFB088] backdrop-blur-md hover:bg-[#FC8019]/25 lg:hidden"
-          >
-            {mobilePanelOpen ? (
-              <PanelRightClose className="h-3.5 w-3.5" />
-            ) : (
-              <PanelRightOpen className="h-3.5 w-3.5" />
-            )}
-            Cart & Wiretap{cart.items.length > 0 ? ` (${cart.items.length})` : ""}
-          </button>
-          <button
-            type="button"
-            onClick={onSignOut}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-white/[0.08] bg-white/[0.04] px-3 py-1.5 text-xs text-[var(--text-muted)] backdrop-blur-md transition hover:bg-white/[0.08] hover:text-[var(--text-primary)]"
-          >
-            <LogOut className="h-3.5 w-3.5" />
-            Sign out
-          </button>
-        </div>
-      </header>
-
-      {contextInfo ? (
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-full border border-white/[0.08] bg-white/[0.04] px-4 py-1.5 text-xs backdrop-blur-xl">
-          <span className="inline-flex flex-wrap items-center gap-1.5 text-[var(--text-muted)]">
-            <CloudSun className="h-3.5 w-3.5 text-[#FC8019]" />
-            <span className="text-[var(--text-primary)]">{contextInfo.city}</span>
-            {contextInfo.weather?.temperature_c !== null && contextInfo.weather?.temperature_c !== undefined ? (
-              <span className="font-mono font-semibold tabular-nums text-[#FC8019]">
-                {contextInfo.weather.temperature_c.toFixed(1)}°C
-              </span>
-            ) : null}
-            <span>· {contextInfo.meal.label} ({contextInfo.meal.ist_time})</span>
+      {/* Mobile-only slim 1-line weather & diet context pill */}
+      <div className="flex shrink-0 items-center justify-center px-4 pb-2 lg:hidden">
+        <span className="inline-flex max-w-full items-center gap-1.5 truncate rounded-full border border-white/[0.08] bg-white/[0.04] px-3 py-1 text-[11px] text-white/75 backdrop-blur-xl">
+          <CloudSun className="h-3 w-3 shrink-0 text-[#FC8019]" />
+          <span className="truncate">
+            {profile.city} · {profile.diet}
+            {contextInfo?.weather?.temperature_c !== null &&
+            contextInfo?.weather?.temperature_c !== undefined
+              ? ` · ${contextInfo.weather.temperature_c.toFixed(1)}°C`
+              : ""}
+            {contextInfo?.meal.label ? ` · ${contextInfo.meal.label}` : ""}
           </span>
-          <div className="flex flex-wrap gap-1.5">
-            {contextInfo.suggestions.slice(0, 2).map((chip) => (
-              <button
-                key={chip}
-                type="button"
-                onClick={() => void handleSend(chip)}
-                className="cursor-pointer rounded-full border border-white/[0.09] bg-black/30 px-2.5 py-0.5 text-[11px] text-[var(--text-primary)] transition hover:border-[#FC8019]/45 hover:bg-[#FC8019]/12"
-              >
-                {chip}
-              </button>
-            ))}
-          </div>
-        </div>
-      ) : null}
+        </span>
+      </div>
 
-      <div className="grid flex-1 grid-cols-1 gap-5 lg:h-[calc(100vh-8.25rem)] lg:grid-cols-[1fr_336px] lg:overflow-hidden">
-        <div className="min-w-0 lg:h-full lg:overflow-hidden">
+      {/* Desktop Main Grid (flex-1 min-h-0 locked cleanly to viewport) */}
+      <div className="grid min-h-0 flex-1 grid-cols-1 gap-5 px-4 pb-4 lg:grid-cols-[minmax(0,1fr)_380px] lg:px-6 xl:grid-cols-[minmax(0,1fr)_400px]">
+        <div className="flex min-h-0 min-w-0 flex-col">
           <ChatPanel
             authToken={auth.token}
             userName={auth.user.name}
@@ -495,37 +450,79 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
             onSend={(text) => void handleSend(text)}
             onConfirm={() => void handleConfirmAction("confirm_order")}
             onCancelPreview={() => void handleConfirmAction("cancel_preview")}
-            contextChips={[
-              "What to order at Royal Darbar 61",
-              profile.diet === "veg" || profile.diet === "jain"
-                ? "Kadhai paneer under ₹400 nearby"
-                : "Kadhai chicken under ₹400 nearby",
-              ...(contextInfo ? contextInfo.suggestions.slice(0, 1) : ["Healthy lunch under ₹350"]),
-              "Something nice",
-            ]}
+            contextChips={bentoPrompts}
+            mobileMiniCartBar={miniCartBar}
           />
         </div>
 
-        <div
-          className={`${mobilePanelOpen ? "flex" : "hidden"} h-full min-h-0 flex-col gap-4 lg:flex`}
-        >
-          <div className="min-h-0 flex-1 overflow-y-auto">
-            <CartDrawer
-              cart={cart}
-              activeOrder={activeOrder}
-              busy={cartBusy}
-              onUpdateQty={(dishId, qty) => void handleUpdateQty(dishId, qty)}
-              onPreviewInChat={() => void handleSend("Preview my cart and show the Trust Receipt")}
-              onCancelOrder={(orderId) => void handleCancelOrder(orderId)}
-            />
-          </div>
+        {/* Desktop Right Rail: Live Cart fills space, MCP Wiretap docks directly beneath */}
+        <aside className="hidden h-full min-h-0 flex-col gap-3 lg:flex">
+          <CartDrawer
+            cart={cart}
+            activeOrder={activeOrder}
+            profile={profile}
+            busy={cartBusy}
+            onUpdateQty={(dishId, qty) => void handleUpdateQty(dishId, qty)}
+            onPreviewInChat={() => void handleSend("Preview my cart and show the Trust Receipt")}
+            onCancelOrder={(orderId) => void handleCancelOrder(orderId)}
+          />
           <McpWiretapHud
             traces={traces}
             securityEvents={securityEvents}
             mcpToken={auth.mcpToken}
           />
-        </div>
+        </aside>
       </div>
+
+      {/* Mobile slide-up bottom sheets (< lg) */}
+      {mobileSheet ? (
+        <div
+          className="fixed inset-0 z-50 flex flex-col justify-end bg-black/65 backdrop-blur-sm lg:hidden"
+          onClick={() => setMobileSheet(null)}
+        >
+          <div
+            className="glass-panel flex max-h-[82dvh] flex-col overflow-hidden rounded-t-3xl border-b-0 bg-[#0B0C10]/95 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex shrink-0 items-center justify-between border-b border-white/[0.08] px-5 py-3">
+              <span className="text-sm font-semibold text-white">
+                {mobileSheet === "cart" ? "Live Cart & Order" : "MCP Wiretap"}
+              </span>
+              <button
+                type="button"
+                onClick={() => setMobileSheet(null)}
+                aria-label="Close sheet"
+                className="cursor-pointer rounded-full p-1.5 text-[var(--text-muted)] hover:bg-white/10 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto p-4">
+              {mobileSheet === "cart" ? (
+                <CartDrawer
+                  cart={cart}
+                  activeOrder={activeOrder}
+                  profile={profile}
+                  busy={cartBusy}
+                  onUpdateQty={(dishId, qty) => void handleUpdateQty(dishId, qty)}
+                  onPreviewInChat={() => {
+                    setMobileSheet(null);
+                    void handleSend("Preview my cart and show the Trust Receipt");
+                  }}
+                  onCancelOrder={(orderId) => void handleCancelOrder(orderId)}
+                />
+              ) : (
+                <McpWiretapHud
+                  traces={traces}
+                  securityEvents={securityEvents}
+                  mcpToken={auth.mcpToken}
+                  defaultExpanded
+                />
+              )}
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       {showProfile ? (
         <ProfileModal

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { ArrowLeft, BarChart3, CheckCircle2, XCircle } from "lucide-react";
+import { BarChart3, CheckCircle2, XCircle } from "lucide-react";
+import AppHeader from "../components/AppHeader";
 import { fetchEvalResults, type EvalRunReport } from "../lib/api";
 
 interface Props {
@@ -20,24 +21,18 @@ export default function EvalsDashboard({ onNavigate }: Props) {
   const activeRun = runs[selectedIndex] ?? null;
 
   return (
-    <main className="mx-auto min-h-screen max-w-5xl px-6 py-8">
-      <header className="mb-8 space-y-1">
-        <button
-          type="button"
-          onClick={() => onNavigate("/")}
-          className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" />
-          Back to Genie
-        </button>
-        <h1 className="font-display flex items-center gap-2 text-3xl font-bold text-[var(--text-primary)]">
-          <BarChart3 className="h-6 w-6 text-[#FC8019]" />
-          Evaluation benchmarks
-        </h1>
-        <p className="text-sm text-[var(--text-muted)]">
-          Deterministic code-based scores saved in <code>evals/results/</code>.
-        </p>
-      </header>
+    <div className="flex min-h-dvh flex-col">
+      <AppHeader activeRoute="evals" onNavigate={onNavigate} />
+      <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-6 lg:px-6">
+        <header className="mb-8 space-y-1">
+          <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight text-white sm:text-3xl">
+            <BarChart3 className="h-6 w-6 text-[#FC8019]" />
+            Evaluation benchmarks
+          </h1>
+          <p className="text-sm text-[var(--text-muted)]">
+            Deterministic code-based scores saved in <code>evals/results/</code>.
+          </p>
+        </header>
 
       {loading ? (
         <p className="text-sm text-[var(--text-muted)]">Loading saved reports...</p>
@@ -140,6 +135,7 @@ export default function EvalsDashboard({ onNavigate }: Props) {
           </section>
         </div>
       )}
-    </main>
+      </main>
+    </div>
   );
 }

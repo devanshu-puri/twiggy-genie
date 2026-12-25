@@ -10,12 +10,18 @@ interface Props {
   traces: ToolTraceEntry[];
   securityEvents: SecurityInterceptEvent[];
   mcpToken: string | null;
+  defaultExpanded?: boolean;
 }
 
-export default function McpWiretapHud({ traces, securityEvents, mcpToken }: Props) {
+export default function McpWiretapHud({
+  traces,
+  securityEvents,
+  mcpToken,
+  defaultExpanded = true,
+}: Props) {
   const [showConfig, setShowConfig] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [expanded, setExpanded] = useState(true);
+  const [expanded, setExpanded] = useState(defaultExpanded);
 
   const cursorConfig = JSON.stringify(
     {
@@ -39,17 +45,17 @@ export default function McpWiretapHud({ traces, securityEvents, mcpToken }: Prop
   };
 
   return (
-    <div className="glass-panel shrink-0 rounded-2xl p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <div className="glass-panel shrink-0 rounded-2xl transition-all duration-200">
+      <div className="flex h-14 items-center justify-between gap-2 px-4">
         <button
           type="button"
           onClick={() => setExpanded((open) => !open)}
-          className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-[var(--text-primary)]"
+          className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold tracking-tight text-white"
         >
           <Terminal className="h-3.5 w-3.5 text-emerald-400" />
           MCP wiretap
           {traces.length > 0 ? (
-            <span className="rounded-full bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10px] text-[#FFB088]">
+            <span className="rounded-full bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-[#FFB088]">
               {traces.length}
             </span>
           ) : null}
@@ -59,17 +65,18 @@ export default function McpWiretapHud({ traces, securityEvents, mcpToken }: Prop
             }`}
           />
         </button>
+
         <button
           type="button"
           onClick={() => setShowConfig(true)}
-          className="cursor-pointer rounded-full border border-white/[0.10] bg-white/[0.04] px-2.5 py-1 text-[11px] text-[var(--text-muted)] backdrop-blur-md transition hover:border-[#FC8019]/40 hover:bg-white/[0.08] hover:text-[var(--text-primary)]"
+          className="cursor-pointer rounded-full border border-white/[0.10] bg-white/[0.04] px-2.5 py-1 text-[11px] font-medium text-[var(--text-muted)] backdrop-blur-md transition hover:border-[#FC8019]/40 hover:bg-white/[0.08] hover:text-white"
         >
           Connect Cursor
         </button>
       </div>
 
       {expanded ? (
-        <div className="mt-2.5 border-t border-white/[0.08] pt-2.5">
+        <div className="max-h-[240px] overflow-y-auto border-t border-white/[0.08] px-4 py-3">
           {securityEvents.length > 0 ? (
             <div className="mb-2.5 space-y-2">
               {securityEvents.map((ev, idx) => (
@@ -88,11 +95,11 @@ export default function McpWiretapHud({ traces, securityEvents, mcpToken }: Prop
           ) : null}
 
           {traces.length === 0 ? (
-            <p className="py-2 text-xs leading-relaxed text-[var(--text-muted)]">
+            <p className="py-1 text-xs leading-relaxed text-[var(--text-muted)]">
               Every Genie tool call flows through real <code>/mcp</code> HTTP and appears here live.
             </p>
           ) : (
-            <ul className="max-h-52 space-y-2 overflow-y-auto pr-1">
+            <ul className="space-y-2">
               {traces.map((entry, idx) => (
                 <li
                   key={`${entry.tool}-${idx}`}
@@ -100,7 +107,7 @@ export default function McpWiretapHud({ traces, securityEvents, mcpToken }: Prop
                 >
                   <div className="flex items-center justify-between gap-2">
                     <code className="font-medium text-[#FFB088]">{entry.tool}</code>
-                    <span className="font-mono text-[10px] text-[var(--text-muted)]">
+                    <span className="font-mono text-[10px] tabular-nums text-[var(--text-muted)]">
                       {entry.source === "human_approval_gate" ? "human gate" : "llm"} ·{" "}
                       {entry.latency_ms ?? 0}ms
                     </span>
@@ -119,7 +126,7 @@ export default function McpWiretapHud({ traces, securityEvents, mcpToken }: Prop
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
           <div className="glass-panel w-full max-w-lg rounded-2xl p-5 shadow-2xl">
             <div className="flex items-center justify-between border-b border-white/10 pb-3">
-              <h4 className="text-sm font-semibold text-[var(--text-primary)]">
+              <h4 className="text-sm font-semibold text-white">
                 Connect Cursor, Claude Desktop, or MCP Inspector
               </h4>
               <button

@@ -24,7 +24,7 @@
   }
 
   body {
-    min-height: 100vh;
+    min-height: 100dvh;
     background-color: var(--bg-canvas);
     color: var(--text-primary);
     overflow-x: clip;
@@ -33,12 +33,13 @@
   code,
   pre {
     font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+    font-variant-numeric: tabular-nums;
   }
 
-  /* Custom dark scrollbars (no default Windows gray bars) */
+  /* Custom thin dark scrollbars (no native Windows gray scrollbars) */
   * {
     scrollbar-width: thin;
-    scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
+    scrollbar-color: rgba(255, 255, 255, 0.12) transparent;
   }
 
   *::-webkit-scrollbar {
@@ -60,12 +61,7 @@
   }
 }
 
-.font-display {
-  font-family: "Pixelify Sans", "JetBrains Mono", ui-monospace, monospace;
-  letter-spacing: -0.01em;
-}
-
-/* Swiggy-inspired warm obsidian aurora mesh fading cleanly into #06070A around 45% height */
+/* Swiggy-inspired top atmospheric aurora dissolving seamlessly into #06070A by ~45% height */
 .swiggy-aurora {
   position: fixed;
   inset: 0;
@@ -80,31 +76,31 @@
   content: "";
   position: absolute;
   inset: -12% -10% auto -10%;
-  height: 58vh;
+  height: 56vh;
   filter: blur(110px);
   pointer-events: none;
 }
 
 .swiggy-aurora::before {
   background:
-    radial-gradient(46% 68% at 22% 8%, rgba(255, 82, 0, 0.34), transparent 72%),
-    radial-gradient(42% 62% at 55% 2%, rgba(252, 128, 25, 0.28), transparent 74%),
-    radial-gradient(40% 58% at 84% 12%, rgba(255, 122, 89, 0.26), transparent 70%);
+    radial-gradient(45% 66% at 22% 8%, rgba(255, 82, 0, 0.32), transparent 72%),
+    radial-gradient(42% 62% at 54% 2%, rgba(252, 128, 25, 0.26), transparent 74%),
+    radial-gradient(40% 56% at 84% 12%, rgba(255, 122, 89, 0.24), transparent 70%);
 }
 
 .swiggy-aurora::after {
-  background: radial-gradient(38% 48% at 44% 18%, rgba(255, 176, 136, 0.20), transparent 70%);
+  background: radial-gradient(36% 46% at 44% 16%, rgba(255, 176, 136, 0.2), transparent 70%);
   mask-image: linear-gradient(to bottom, black 0%, transparent 100%);
   -webkit-mask-image: linear-gradient(to bottom, black 0%, transparent 100%);
 }
 
-/* Subtle 2% fine editorial grain to eliminate gradient banding */
+/* Subtle 2% noise overlay to eliminate gradient color banding */
 .noise-overlay {
   position: fixed;
   inset: 0;
   z-index: 1;
   pointer-events: none;
-  opacity: 0.024;
+  opacity: 0.02;
   background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 240 240' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
   background-repeat: repeat;
   background-size: 180px 180px;
@@ -126,7 +122,7 @@
 }
 
 .glass-card-hover:hover {
-  background: rgba(255, 255, 255, 0.07);
+  background: rgba(255, 255, 255, 0.075);
   border-color: rgba(252, 128, 25, 0.4);
 }
 
@@ -182,10 +178,6 @@
 
 .no-scrollbar::-webkit-scrollbar {
   display: none;
-}
-
-.genie-orb {
-  background: conic-gradient(from 140deg, #ff5200, #fc8019, #ffb088, #a78bfa, #ff7a59, #ff5200);
 }
 
 /* Liquid Glass / Prismatic Specular Rim (60fps Houdini @property) */
