@@ -193,6 +193,13 @@ export function getMcpPublicUrl(): string {
   return `${window.location.origin}/mcp`;
 }
 
+export class AuthExpiredError extends Error {
+  constructor(message = "Your session expired — please sign in again.") {
+    super(message);
+    this.name = "AuthExpiredError";
+  }
+}
+
 async function apiJson<T>(path: string, init: RequestInit = {}, token?: string): Promise<T> {
   const headers = new Headers(init.headers);
   if (init.body && !headers.has("Content-Type")) {
@@ -208,6 +215,9 @@ async function apiJson<T>(path: string, init: RequestInit = {}, token?: string):
       body?.detail?.message ??
       (typeof body?.detail === "string" ? body.detail : null) ??
       `Request failed (HTTP ${response.status})`;
+    if (response.status === 401 && token) {
+      throw new AuthExpiredError(detailMessage);
+    }
     throw new Error(detailMessage);
   }
   if (response.status === 204) {
@@ -405,7 +415,11 @@ export async function streamChat(
   });
   if (!response.ok) {
     const body = await response.json().catch(() => null);
-    throw new Error(body?.detail?.message ?? `Chat failed (HTTP ${response.status})`);
+    const msg = body?.detail?.message ?? `Chat failed (HTTP ${response.status})`;
+    if (response.status === 401) {
+      throw new AuthExpiredError(msg);
+    }
+    throw new Error(msg);
   }
   await consumeSseStream(response, onEvent);
 }

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CloudSun, ShoppingBag, X } from "lucide-react";
 import {
+  AuthExpiredError,
   cancelOrderById,
   confirmPendingOrder,
   fetchCart,
@@ -81,10 +82,18 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
 
   const handleQuickProfileChange = useCallback(
     async (updates: Partial<{ city: string; diet: DietType }>) => {
-      const updatedUser = await updateProfile(auth.token, updates);
-      onAuthChange({ ...auth, user: updatedUser });
+      try {
+        const updatedUser = await updateProfile(auth.token, updates);
+        onAuthChange({ ...auth, user: updatedUser });
+      } catch (err) {
+        if (err instanceof AuthExpiredError) {
+          onSignOut();
+          return;
+        }
+        throw err;
+      }
     },
-    [auth, onAuthChange],
+    [auth, onAuthChange, onSignOut],
   );
 
   const refreshCartAndOrders = useCallback(async () => {
@@ -97,10 +106,12 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
       if (orders.length > 0) {
         setActiveOrder(orders[0]);
       }
-    } catch {
-      // Non-fatal on initial mount
+    } catch (err) {
+      if (err instanceof AuthExpiredError) {
+        onSignOut();
+      }
     }
-  }, [auth.token]);
+  }, [auth.token, onSignOut]);
 
   useEffect(() => {
     void refreshCartAndOrders();
@@ -264,6 +275,10 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
           { activeResults, selectedContext },
         );
       } catch (err) {
+        if (err instanceof AuthExpiredError) {
+          onSignOut();
+          return;
+        }
         setMessages((prev) =>
           prev.map((m) =>
             m.id === assistantId
@@ -300,6 +315,10 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
         setCart(updated);
         await handleSend("Preview my cart and show the Trust Receipt");
       } catch (err) {
+        if (err instanceof AuthExpiredError) {
+          onSignOut();
+          return;
+        }
         setMessages((prev) => [
           ...prev,
           {
@@ -380,8 +399,16 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
     address: string;
     default_budget: number;
   }) => {
-    const updatedUser = await updateProfile(auth.token, updates);
-    onAuthChange({ ...auth, user: updatedUser });
+    try {
+      const updatedUser = await updateProfile(auth.token, updates);
+      onAuthChange({ ...auth, user: updatedUser });
+    } catch (err) {
+      if (err instanceof AuthExpiredError) {
+        onSignOut();
+        return;
+      }
+      throw err;
+    }
   };
 
   const { profile } = auth.user;
@@ -466,6 +493,7 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
             authToken={auth.token}
             userName={auth.user.name}
             language={language}
+            onLanguageChange={handleLanguageChange}
             messages={messages}
             streaming={streaming}
             loadingStage={loadingStage}

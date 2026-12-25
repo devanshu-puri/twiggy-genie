@@ -18,6 +18,7 @@ import {
   type TrustReceiptPayload,
 } from "../lib/api";
 import AgentStatusPill, { type AgentPillState } from "./AgentStatusPill";
+import LanguageWheelPicker from "./LanguageWheelPicker";
 import LiquidGlassButton from "./LiquidGlassButton";
 import LoadingSkeleton from "./LoadingSkeleton";
 import RestaurantCarousel from "./RestaurantCarousel";
@@ -135,6 +136,7 @@ interface Props {
   authToken?: string;
   userName?: string;
   language?: LanguageCode;
+  onLanguageChange?: (lang: LanguageCode) => void;
   messages: ChatBubble[];
   streaming: boolean;
   loadingStage: string;
@@ -197,20 +199,6 @@ function ToolTracePill({ toolTrace }: { toolTrace: ToolTraceEntry[] }) {
     </div>
   );
 }
-
-const MARQUEE_ROW_1 = [
-  "What to order at Royal Darbar 61",
-  "Kadhai chicken under ₹400 nearby",
-  "Spicy veg under ₹300 in 30 min, no peanuts",
-  "Kuch teekha mangao ₹300 ke andar",
-];
-
-const MARQUEE_ROW_2 = [
-  "Late-night open biryani under ₹350",
-  "Something nice",
-  "Light Jain lunch under ₹350",
-  "Order 10 paneer biryanis for the office",
-];
 
 /** Standalone 40x40px OLED 7x7 dot-matrix emblem (no pill border, no text). */
 function HeroDotMatrixIcon() {
@@ -318,6 +306,7 @@ export default function ChatPanel({
   authToken,
   userName,
   language = "en",
+  onLanguageChange,
   messages,
   streaming,
   loadingStage,
@@ -460,9 +449,9 @@ export default function ChatPanel({
 
               <div className="mt-7 flex w-full max-w-2xl flex-col gap-2.5 overflow-hidden [mask-image:linear-gradient(to_right,transparent,black_14%,black_86%,transparent)]">
                 <div className="marquee-track-row1 flex w-max gap-2.5">
-                  {[...MARQUEE_ROW_1, ...MARQUEE_ROW_1].map((prompt, idx) => (
+                  {[...langOpt.marqueeRow1, ...langOpt.marqueeRow1].map((prompt, idx) => (
                     <button
-                      key={`r1-${idx}-${prompt}`}
+                      key={`r1-${language}-${idx}`}
                       type="button"
                       onClick={() => onSend(prompt)}
                       className="shrink-0 cursor-pointer whitespace-nowrap rounded-full border border-white/[0.07] bg-white/[0.06] px-4 py-2 text-sm text-white/80 transition hover:border-[#FC8019]/40 hover:bg-white/[0.11] hover:text-white"
@@ -472,9 +461,9 @@ export default function ChatPanel({
                   ))}
                 </div>
                 <div className="marquee-track-row2 flex w-max gap-2.5">
-                  {[...MARQUEE_ROW_2, ...MARQUEE_ROW_2].map((prompt, idx) => (
+                  {[...langOpt.marqueeRow2, ...langOpt.marqueeRow2].map((prompt, idx) => (
                     <button
-                      key={`r2-${idx}-${prompt}`}
+                      key={`r2-${language}-${idx}`}
                       type="button"
                       onClick={() => onSend(prompt)}
                       className="shrink-0 cursor-pointer whitespace-nowrap rounded-full border border-white/[0.07] bg-white/[0.06] px-4 py-2 text-sm text-white/80 transition hover:border-[#FC8019]/40 hover:bg-white/[0.11] hover:text-white"
@@ -633,47 +622,56 @@ export default function ChatPanel({
 
         {mobileMiniCartBar}
 
-        <form
-          onSubmit={handleSubmit}
-          className="flex items-center gap-2 rounded-full border border-white/[0.10] bg-[#090A0E]/85 py-2 pl-5 pr-2 shadow-2xl shadow-black/70 backdrop-blur-2xl transition focus-within:border-[#FC8019]/45"
-        >
-          <input
-            type="text"
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            placeholder={langOpt.placeholder}
-            className="min-w-0 flex-1 bg-transparent py-1.5 text-sm text-[var(--text-primary)] placeholder:text-[#6b7280] focus:outline-none"
-          />
-
-          {speechSupported ? (
-            <button
-              type="button"
-              onClick={toggleVoice}
-              className={`inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full transition ${
-                listening
-                  ? "animate-pulse bg-[#FC8019]/20 text-[#FC8019] ring-1 ring-[#FC8019]/40"
-                  : "text-[#9ca3af] hover:bg-white/[0.06] hover:text-white"
-              }`}
-              aria-label={listening ? "Stop voice input" : "Start voice input"}
-              title={
-                listening ? "Stop listening" : `Voice input (${langOpt.label})`
-              }
-            >
-              {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
-            </button>
+        <div className="flex items-center gap-2.5">
+          {onLanguageChange ? (
+            <LanguageWheelPicker
+              value={language}
+              onChange={(picked) => onLanguageChange(picked.id)}
+            />
           ) : null}
 
-          <LiquidGlassButton
-            type="submit"
-            shape="circle"
-            variant="brand"
-            disabled={streaming || !draft.trim()}
-            aria-label="Send message"
-            title="Send message"
+          <form
+            onSubmit={handleSubmit}
+            className="flex min-w-0 flex-1 items-center gap-2 rounded-full border border-white/[0.10] bg-[#090A0E]/85 py-2 pl-5 pr-2 shadow-2xl shadow-black/70 backdrop-blur-2xl transition focus-within:border-[#FC8019]/45"
           >
-            <ArrowUp className="h-4 w-4 stroke-[2.2]" />
-          </LiquidGlassButton>
-        </form>
+            <input
+              type="text"
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              placeholder={langOpt.placeholder}
+              className="min-w-0 flex-1 bg-transparent py-1.5 text-sm text-[var(--text-primary)] placeholder:text-[#6b7280] focus:outline-none"
+            />
+
+            {speechSupported ? (
+              <button
+                type="button"
+                onClick={toggleVoice}
+                className={`inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full transition ${
+                  listening
+                    ? "animate-pulse bg-[#FC8019]/20 text-[#FC8019] ring-1 ring-[#FC8019]/40"
+                    : "text-[#9ca3af] hover:bg-white/[0.06] hover:text-white"
+                }`}
+                aria-label={listening ? "Stop voice input" : "Start voice input"}
+                title={
+                  listening ? "Stop listening" : `Voice input (${langOpt.label})`
+                }
+              >
+                {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+              </button>
+            ) : null}
+
+            <LiquidGlassButton
+              type="submit"
+              shape="circle"
+              variant="brand"
+              disabled={streaming || !draft.trim()}
+              aria-label="Send message"
+              title="Send message"
+            >
+              <ArrowUp className="h-4 w-4 stroke-[2.2]" />
+            </LiquidGlassButton>
+          </form>
+        </div>
       </div>
     </section>
   );
