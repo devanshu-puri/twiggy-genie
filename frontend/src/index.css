@@ -1,14 +1,14 @@
 @import "tailwindcss";
 
 :root {
-  --bg-canvas: #0d0f14;
-  --bg-glass: rgba(23, 27, 36, 0.72);
+  --bg-canvas: #090b0f;
+  --bg-glass: rgba(16, 19, 26, 0.78);
   --border-glass: rgba(255, 255, 255, 0.09);
-  --text-primary: #f4f1ea;
-  --text-muted: #9ba3b4;
-  --accent-saffron: #f59e0b;
+  --text-primary: #f5f2eb;
+  --text-muted: #939cad;
+  --accent-saffron: #fc8019;
   --signal-safe: #10b981;
-  --signal-warn: #f97316;
+  --signal-warn: #ff6b2c;
   --signal-block: #ef4444;
 }
 
@@ -25,14 +25,21 @@
     min-height: 100vh;
     background-color: var(--bg-canvas);
     background-image:
-      radial-gradient(60% 45% at 18% 0%, rgba(245, 158, 11, 0.11), transparent 65%),
-      radial-gradient(50% 40% at 88% 12%, rgba(16, 185, 129, 0.08), transparent 70%);
+      radial-gradient(rgba(255, 255, 255, 0.045) 1px, transparent 1px),
+      radial-gradient(55% 42% at 18% 0%, rgba(252, 128, 25, 0.09), transparent 65%),
+      radial-gradient(48% 38% at 88% 12%, rgba(56, 189, 248, 0.06), transparent 70%);
+    background-size: 20px 20px, 100% 100%, 100% 100%;
   }
 
   code,
   pre {
     font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
   }
+}
+
+.font-display {
+  font-family: "Pixelify Sans", "JetBrains Mono", ui-monospace, monospace;
+  letter-spacing: -0.01em;
 }
 
 .glass-panel {
@@ -51,12 +58,37 @@
   }
 }
 
+@keyframes oledTextShimmer {
+  0% {
+    background-position: 200% center;
+  }
+  100% {
+    background-position: -200% center;
+  }
+}
+
+.oled-shimmer-text {
+  background-image: linear-gradient(
+    90deg,
+    #6b7280 0%,
+    #6b7280 34%,
+    #ffffff 50%,
+    #6b7280 66%,
+    #6b7280 100%
+  );
+  background-size: 240% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: oledTextShimmer 2.4s linear infinite;
+}
+
 .shimmer-bar {
   background: linear-gradient(
     90deg,
-    rgba(255, 255, 255, 0.04) 20%,
-    rgba(255, 255, 255, 0.12) 50%,
-    rgba(255, 255, 255, 0.04) 80%
+    rgba(255, 255, 255, 0.03) 20%,
+    rgba(255, 255, 255, 0.09) 50%,
+    rgba(255, 255, 255, 0.03) 80%
   );
   background-size: 220% 100%;
   animation: shimmerSweep 1.6s ease-in-out infinite;
@@ -72,5 +104,16 @@
 }
 
 .genie-orb {
-  background: conic-gradient(from 140deg, #f59e0b, #ec4899, #8b5cf6, #10b981, #f59e0b);
+  background: conic-gradient(from 140deg, #fc8019, #f59e0b, #a855f7, #38bdf8, #10b981, #fc8019);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .oled-shimmer-text {
+    animation: none;
+    background-image: none;
+    color: #e5e7eb;
+  }
+  .shimmer-bar {
+    animation: none;
+  }
 }

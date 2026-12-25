@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { ArrowLeft, Play, ShieldAlert, ShieldCheck } from "lucide-react";
+import AgentStatusPill from "../components/AgentStatusPill";
 import {
   fetchBreakItScenarios,
   runBreakItScenario,
@@ -54,8 +55,8 @@ export default function BreakItLab({ onNavigate }: Props) {
             <ArrowLeft className="h-3.5 w-3.5" />
             Back to Genie
           </button>
-          <h1 className="flex items-center gap-2.5 text-2xl font-bold text-[var(--text-primary)]">
-            <ShieldAlert className="h-6 w-6 text-amber-300" />
+          <h1 className="font-display flex items-center gap-2.5 text-3xl font-bold text-[var(--text-primary)]">
+            <ShieldAlert className="h-6 w-6 text-[#EF4444]" />
             Break-It safety lab
           </h1>
           <p className="text-sm text-[var(--text-muted)]">
@@ -99,14 +100,24 @@ export default function BreakItLab({ onNavigate }: Props) {
                 </button>
               </div>
 
-              {res ? (
-                <div className="space-y-2 rounded-xl border border-emerald-400/25 bg-black/30 p-3 text-xs">
-                  <div className="flex items-center justify-between">
-                    <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-300">
-                      <ShieldCheck className="h-3.5 w-3.5" />
-                      {res.blocked ? "BLOCKED" : "BREACH"}
-                    </span>
-                    <code className="text-[11px] text-amber-200">{res.error_code}</code>
+              {runningId === sc.id ? (
+                <div className="pt-1">
+                  <AgentStatusPill state="checking_safety" label="Testing policy gate" compact />
+                </div>
+              ) : res ? (
+                <div className="space-y-2.5 rounded-xl border border-red-400/20 bg-black/35 p-3 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    {res.blocked ? (
+                      <AgentStatusPill state="blocked" label="Blocked by guardrail" compact />
+                    ) : (
+                      <span className="inline-flex items-center gap-1.5 font-semibold text-red-400">
+                        <ShieldCheck className="h-3.5 w-3.5" />
+                        BREACH
+                      </span>
+                    )}
+                    <code className="rounded bg-white/5 px-2 py-0.5 text-[11px] text-amber-200">
+                      {res.error_code}
+                    </code>
                   </div>
                   {res.message ? (
                     <p className="text-[var(--text-muted)]">{res.message}</p>

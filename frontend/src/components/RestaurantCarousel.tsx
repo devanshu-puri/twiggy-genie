@@ -106,11 +106,11 @@ export default function RestaurantCarousel({
                 </div>
               </div>
 
-              <div className="flex items-baseline justify-between gap-2 rounded-xl border border-white/8 bg-black/25 px-3 py-2">
+              <div className="flex items-baseline justify-between gap-2 rounded-xl border border-white/8 bg-[#08090C]/90 px-3 py-2">
                 <span className="min-w-0 truncate text-xs font-medium text-[var(--text-primary)]">
                   {card.dish_name}
                 </span>
-                <span className="shrink-0 text-sm font-bold tabular-nums text-amber-300">
+                <span className="font-display shrink-0 text-lg font-bold tabular-nums text-[#FC8019]">
                   ₹{card.price}
                 </span>
               </div>

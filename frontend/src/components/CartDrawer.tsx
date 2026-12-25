@@ -28,7 +28,10 @@ export default function CartDrawer({
           </h2>
           {cart.items.length > 0 ? (
             <span className="text-xs text-[var(--text-muted)]">
-              {cart.items.reduce((sum, i) => sum + i.quantity, 0)} items
+              {(() => {
+                const count = cart.items.reduce((sum, i) => sum + i.quantity, 0);
+                return `${count} ${count === 1 ? "item" : "items"}`;
+              })()}
             </span>
           ) : null}
         </div>
@@ -103,7 +106,7 @@ export default function CartDrawer({
 
             <div className="flex items-center justify-between border-t border-white/10 pt-3 text-sm font-semibold">
               <span className="text-[var(--text-muted)]">Total</span>
-              <span className="text-amber-300">₹{cart.total}</span>
+              <span className="font-display text-xl text-[#FC8019]">₹{cart.total}</span>
             </div>
 
             <button

@@ -7,6 +7,7 @@ import {
   type ToolTraceEntry,
   type TrustReceiptPayload,
 } from "../lib/api";
+import AgentStatusPill, { type AgentPillState } from "./AgentStatusPill";
 import LoadingSkeleton from "./LoadingSkeleton";
 import RestaurantCarousel from "./RestaurantCarousel";
 import TrustReceiptCard from "./TrustReceiptCard";
@@ -125,6 +126,7 @@ interface Props {
   messages: ChatBubble[];
   streaming: boolean;
   loadingStage: string;
+  agentState: AgentPillState;
   pendingConfirmationId: string | null;
   pendingHighValueStep: number;
   confirmBusy: boolean;
@@ -157,6 +159,7 @@ export default function ChatPanel({
   messages,
   streaming,
   loadingStage,
+  agentState,
   pendingConfirmationId,
   pendingHighValueStep,
   confirmBusy,
@@ -282,27 +285,23 @@ export default function ChatPanel({
       <div className="flex-1 space-y-4 overflow-y-auto p-4 sm:p-5">
         {messages.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center gap-5 px-2 text-center">
-            <div className="genie-orb flex h-14 w-14 items-center justify-center rounded-full p-[3px] shadow-lg shadow-amber-500/20">
-              <div className="flex h-full w-full items-center justify-center rounded-full bg-[#0d0f14] text-lg font-semibold text-amber-200">
-                ✦
-              </div>
-            </div>
+            <AgentStatusPill state="thinking" label="Genie ready" />
             <div>
-              <h2 className="text-2xl font-semibold tracking-tight text-[var(--text-primary)]">
-                Hey {firstName}, how can I help you today?
+              <h2 className="font-display text-3xl font-semibold tracking-tight text-[var(--text-primary)] sm:text-4xl">
+                Hey {firstName}, what are we eating?
               </h2>
-              <p className="mx-auto mt-1.5 max-w-md text-sm text-[var(--text-muted)]">
+              <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-[var(--text-muted)]">
                 Your diet, allergens, city, and address are locked in code. Compare options safely,
                 then approve the Trust Receipt before anything is ordered.
               </p>
             </div>
-            <div className="flex max-w-lg flex-wrap justify-center gap-2">
+            <div className="flex max-w-xl flex-wrap justify-center gap-2">
               {chipList.map((chip) => (
                 <button
                   key={chip}
                   type="button"
                   onClick={() => onSend(chip)}
-                  className="cursor-pointer rounded-full border border-white/12 bg-white/5 px-3.5 py-1.5 text-xs text-[var(--text-primary)] transition hover:border-amber-400/40 hover:bg-amber-400/10"
+                  className="cursor-pointer rounded-full border border-white/12 bg-[#08090C]/80 px-3.5 py-1.5 text-xs text-[var(--text-primary)] transition hover:border-[#FC8019]/50 hover:bg-[#FC8019]/10"
                 >
                   {chip}
                 </button>
@@ -344,7 +343,7 @@ export default function ChatPanel({
                   {msg.content ? (
                     <FormattedMessage content={msg.content} />
                   ) : isLoadingBubble ? (
-                    <LoadingSkeleton stageLabel={loadingStage} />
+                    <LoadingSkeleton stageLabel={loadingStage} agentState={agentState} />
                   ) : null}
 
                   {msg.role === "assistant" && msg.content && (ttsSupported || authToken) ? (
@@ -455,51 +454,55 @@ export default function ChatPanel({
         </div>
       ) : null}
 
-      <form
-        onSubmit={handleSubmit}
-        className="flex items-center gap-2 border-t border-white/10 p-3.5"
-      >
-        {speechSupported ? (
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={toggleVoice}
-              className={`cursor-pointer rounded-xl border p-2.5 transition ${
-                listening
-                  ? "border-red-400/50 bg-red-500/20 text-red-200"
-                  : "border-white/12 bg-black/30 text-[var(--text-muted)] hover:text-amber-300"
-              }`}
-              aria-label={listening ? "Stop voice input" : "Start voice input"}
-              title={listening ? "Stop listening" : `Voice input (${voiceLang})`}
-            >
-              {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
-            </button>
-            <button
-              type="button"
-              onClick={() => setVoiceLang((l) => (l === "en-IN" ? "hi-IN" : "en-IN"))}
-              className="cursor-pointer rounded-lg border border-white/10 bg-black/25 px-1.5 py-1 text-[10px] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-              title="Toggle voice language"
-            >
-              {voiceLang === "en-IN" ? "EN" : "HI"}
-            </button>
+      <div className="border-t border-white/10 p-3.5">
+        {streaming && messages.some((m) => m.role === "assistant" && m.content) ? (
+          <div className="mb-2.5">
+            <AgentStatusPill state={agentState} label={loadingStage || undefined} compact />
           </div>
         ) : null}
-        <input
-          type="text"
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          placeholder="Ask in English or Hinglish — e.g. 'make it two' or 'spicy veg under 300'"
-          className="min-w-0 flex-1 rounded-xl border border-white/12 bg-black/30 px-4 py-2.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-amber-400/50 focus:outline-none"
-        />
-        <button
-          type="submit"
-          disabled={streaming || !draft.trim()}
-          className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-xl bg-amber-400 px-4 py-2.5 text-sm font-semibold text-[#111318] transition hover:bg-amber-300 disabled:opacity-45"
-        >
-          <Send className="h-4 w-4" />
-          Send
-        </button>
-      </form>
+        <form onSubmit={handleSubmit} className="flex items-center gap-2">
+          {speechSupported ? (
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={toggleVoice}
+                className={`cursor-pointer rounded-xl border p-2.5 transition ${
+                  listening
+                    ? "border-red-400/50 bg-red-500/20 text-red-200"
+                    : "border-white/12 bg-[#08090C] text-[var(--text-muted)] hover:text-[#FC8019]"
+                }`}
+                aria-label={listening ? "Stop voice input" : "Start voice input"}
+                title={listening ? "Stop listening" : `Voice input (${voiceLang})`}
+              >
+                {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+              </button>
+              <button
+                type="button"
+                onClick={() => setVoiceLang((l) => (l === "en-IN" ? "hi-IN" : "en-IN"))}
+                className="cursor-pointer rounded-lg border border-white/10 bg-[#08090C] px-1.5 py-1 text-[10px] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                title="Toggle voice language"
+              >
+                {voiceLang === "en-IN" ? "EN" : "HI"}
+              </button>
+            </div>
+          ) : null}
+          <input
+            type="text"
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            placeholder="Ask in English or Hinglish..."
+            className="min-w-0 flex-1 rounded-full border border-white/12 bg-[#08090C] px-4 py-2.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[#FC8019]/50 focus:outline-none"
+          />
+          <button
+            type="submit"
+            disabled={streaming || !draft.trim()}
+            className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-[#FC8019] px-4 py-2.5 text-sm font-semibold text-[#08090C] transition hover:bg-[#ff943b] disabled:opacity-45"
+          >
+            <Send className="h-4 w-4" />
+            Send
+          </button>
+        </form>
+      </div>
     </section>
   );
 }

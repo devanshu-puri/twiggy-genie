@@ -31,6 +31,7 @@ import {
   type ToolTraceEntry,
   type TrustReceiptPayload,
 } from "../lib/api";
+import type { AgentPillState } from "../components/AgentStatusPill";
 import CartDrawer from "../components/CartDrawer";
 import ChatPanel, { type ChatBubble } from "../components/ChatPanel";
 import McpWiretapHud from "../components/McpWiretapHud";
@@ -58,7 +59,8 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
   const [messages, setMessages] = useState<ChatBubble[]>([]);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [streaming, setStreaming] = useState(false);
-  const [loadingStage, setLoadingStage] = useState("Finding places for you");
+  const [loadingStage, setLoadingStage] = useState("Thinking");
+  const [agentState, setAgentState] = useState<AgentPillState>("thinking");
   const [activeResults, setActiveResults] = useState<SearchResultCard[]>([]);
   const [selectedContext, setSelectedContext] = useState<SelectedContext | null>(null);
   const [mobilePanelOpen, setMobilePanelOpen] = useState(false);
@@ -132,7 +134,9 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
         trustReceipt: null,
       };
       setMessages((prev) => [...prev, userBubble, assistantBubble]);
-      setLoadingStage("Finding places for you");
+      const wantsPreview = /preview|trust receipt/i.test(text);
+      setAgentState(wantsPreview ? "sealing_cart" : "thinking");
+      setLoadingStage(wantsPreview ? "Sealing Trust Receipt" : "Thinking");
       setStreaming(true);
 
       try {
@@ -145,6 +149,16 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
               setSessionId(data.session_id);
             } else if (event === "loading_stage" && typeof data.label === "string") {
               setLoadingStage(data.label);
+              const lower = data.label.toLowerCase();
+              if (lower.includes("trust receipt") || lower.includes("sealing")) {
+                setAgentState("sealing_cart");
+              } else if (lower.includes("lining") || lower.includes("reading")) {
+                setAgentState("searching");
+              } else if (lower.includes("putting")) {
+                setAgentState("checking_safety");
+              } else if (!wantsPreview) {
+                setAgentState("thinking");
+              }
             } else if (event === "search_results" && Array.isArray(data.cards)) {
               const cards = data.cards as SearchResultCard[];
               setActiveResults(cards);
@@ -161,8 +175,24 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
                 prev.map((m) => (m.id === assistantId ? { ...m, content: m.content + data.text } : m)),
               );
             } else if (event === "tool_call") {
+              const toolName = String(data.tool ?? "");
+              if (toolName === "search_restaurants" || toolName === "get_menu") {
+                setAgentState("searching");
+                setLoadingStage(
+                  toolName === "get_menu" ? "Reading menu details" : "Searching kitchens",
+                );
+              } else if (toolName === "add_to_cart") {
+                setAgentState("checking_safety");
+                setLoadingStage("Checking diet & allergens");
+              } else if (toolName === "preview_order") {
+                setAgentState("sealing_cart");
+                setLoadingStage("Sealing Trust Receipt");
+              } else if (toolName === "place_order") {
+                setAgentState("placing_order");
+                setLoadingStage("Placing order");
+              }
               const entry: ToolTraceEntry = {
-                tool: String(data.tool ?? ""),
+                tool: toolName,
                 arguments: (data.arguments as Record<string, unknown>) ?? {},
                 source: typeof data.source === "string" ? data.source : "llm",
               };
@@ -177,6 +207,11 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
             } else if (event === "tool_result") {
               const toolName = String(data.tool ?? "");
               const latency = Number(data.latency_ms ?? 0);
+              const resObj = (data.result as Record<string, unknown>) ?? {};
+              if (resObj.status === "blocked" || resObj.error_code) {
+                setAgentState("blocked");
+                setLoadingStage(String(resObj.error_code ?? "Blocked by guardrail"));
+              }
               setTraces((prev) =>
                 prev.map((entry, idx) =>
                   idx === 0 && entry.tool === toolName
@@ -185,9 +220,12 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
                 ),
               );
             } else if (event === "security_intercept") {
+              setAgentState("blocked");
+              setLoadingStage("Prompt injection blocked");
               setSecurityEvents((prev) => [data as unknown as SecurityInterceptEvent, ...prev]);
             } else if (event === "trust_receipt") {
               const payload = data as unknown as TrustReceiptPayload;
+              setAgentState("sealing_cart");
               setPendingConfirmationId(payload.confirmation_id);
               setPendingHighValueStep(payload.requires_high_value_reconfirm ? 1 : 0);
               setMessages((prev) =>
@@ -345,8 +383,10 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
             <ShieldCheck className="h-5 w-5" />
           </div>
           <div>
-            <p className="text-sm font-semibold text-[var(--text-primary)]">Twiggy Genie</p>
-            <p className="text-xs text-[var(--text-muted)]">
+            <p className="font-display text-lg font-semibold leading-none text-[var(--text-primary)]">
+              Twiggy Genie
+            </p>
+            <p className="mt-0.5 text-xs text-[var(--text-muted)]">
               {profile.city} · {profile.diet}
               {profile.allergens.length > 0 ? ` · no ${profile.allergens.join(", ")}` : ""}
             </p>
@@ -438,6 +478,7 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
             messages={messages}
             streaming={streaming}
             loadingStage={loadingStage}
+            agentState={agentState}
             pendingConfirmationId={pendingConfirmationId}
             pendingHighValueStep={pendingHighValueStep}
             confirmBusy={confirmBusy}
@@ -450,7 +491,9 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
             onCancelPreview={() => void handleConfirmAction("cancel_preview")}
             contextChips={[
               "What to order at Royal Darbar 61",
-              "Kadhai chicken under ₹400 nearby",
+              profile.diet === "veg" || profile.diet === "jain"
+                ? "Kadhai paneer under ₹400 nearby"
+                : "Kadhai chicken under ₹400 nearby",
               ...(contextInfo ? contextInfo.suggestions.slice(0, 1) : ["Healthy lunch under ₹350"]),
               "Something nice",
             ]}
