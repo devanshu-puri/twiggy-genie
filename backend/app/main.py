@@ -11,7 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.config import get_settings
-from app.database import check_db_health, dispose_engine
+from app.database import check_db_health, dispose_engine, get_engine
 from app.mcp.server import create_mcp_asgi_handler, create_mcp_server
 from app.routers import auth, break_it, chat, commerce, group, voice
 from app.routers import eval as eval_router
@@ -28,6 +28,9 @@ def create_app() -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        engine = get_engine()
+        if engine is not None:
+            await chat.ensure_chat_schema(engine)
         async with mcp_server.session_manager.run():
             yield
         await dispose_engine()

@@ -57,6 +57,7 @@ class ChatMessage(Base):
     tool_trace: Mapped[list[dict[str, Any]] | None] = mapped_column(PortableJSON, nullable=True)
     security_events: Mapped[list[dict[str, Any]] | None] = mapped_column(PortableJSON, nullable=True)
     trust_receipt: Mapped[dict[str, Any] | None] = mapped_column(PortableJSON, nullable=True)
+    metadata_json: Mapped[dict[str, Any] | None] = mapped_column(PortableJSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
 
     session: Mapped[ChatSession] = relationship(back_populates="messages")

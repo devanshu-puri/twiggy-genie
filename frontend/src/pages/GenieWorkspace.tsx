@@ -4,7 +4,10 @@ import {
   AuthExpiredError,
   cancelOrderById,
   confirmPendingOrder,
+  deleteChatSession,
   fetchCart,
+  fetchChatSession,
+  fetchChatSessions,
   fetchContextSuggestions,
   fetchOrders,
   mutateCartItem,
@@ -12,6 +15,8 @@ import {
   streamOrderStatus,
   updateProfile,
   type Cart,
+  type ChatSessionDetail,
+  type ChatSessionSummary,
   type ContextSuggestions,
   type DietType,
   type Order,
@@ -73,7 +78,142 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
   const [showProfile, setShowProfile] = useState(false);
   const [contextInfo, setContextInfo] = useState<ContextSuggestions | null>(null);
   const [language, setLanguage] = useState<LanguageCode>(() => loadStoredLanguage());
+  const [chatSessions, setChatSessions] = useState<ChatSessionSummary[]>([]);
   const orderStreamAbort = useRef<AbortController | null>(null);
+  const sessionStorageKey = `twiggy_active_session_${auth.user.id}`;
+
+  const hydrateSessionDetail = useCallback((detail: ChatSessionDetail) => {
+    setSessionId(detail.id);
+    setPendingConfirmationId(detail.pending_confirmation_id);
+    setPendingHighValueStep(detail.pending_high_value_step);
+
+    const restoredBubbles: ChatBubble[] = detail.messages
+      .filter((m) => m.role === "user" || m.role === "assistant")
+      .map((m) => {
+        const meta = m.metadata_json ?? {};
+        return {
+          id: m.id,
+          role: m.role as "user" | "assistant",
+          content: m.content,
+          toolTrace: m.tool_trace?.length ? m.tool_trace : meta.tool_calls ?? [],
+          trustReceipt: m.trust_receipt ?? meta.trust_receipt ?? null,
+          searchResults: meta.dish_cards ?? [],
+          quickReplies: meta.follow_ups ?? [],
+        };
+      });
+    setMessages(restoredBubbles);
+
+    // Restore last non-empty searchResults for multi-turn refinement & wiretap history.
+    const lastCards = [...restoredBubbles]
+      .reverse()
+      .find((b) => b.searchResults && b.searchResults.length > 0)?.searchResults;
+    setActiveResults(lastCards ?? []);
+
+    const restoredTraces: ToolTraceEntry[] = [];
+    const restoredSec: SecurityInterceptEvent[] = [];
+    detail.messages.forEach((m) => {
+      const meta = m.metadata_json ?? {};
+      (m.tool_trace?.length ? m.tool_trace : meta.tool_calls ?? []).forEach((t) =>
+        restoredTraces.push(t),
+      );
+      (m.security_events?.length ? m.security_events : meta.security_notices ?? []).forEach((s) =>
+        restoredSec.push(s),
+      );
+    });
+    setTraces(restoredTraces.reverse());
+    setSecurityEvents(restoredSec.reverse());
+  }, []);
+
+  const refreshSessions = useCallback(async () => {
+    try {
+      const list = await fetchChatSessions(auth.token);
+      setChatSessions(list);
+      return list;
+    } catch (err) {
+      if (err instanceof AuthExpiredError) {
+        onSignOut();
+      }
+      return [];
+    }
+  }, [auth.token, onSignOut]);
+
+  // Persist active session pointer strictly scoped per user.id.
+  useEffect(() => {
+    try {
+      if (sessionId) {
+        localStorage.setItem(sessionStorageKey, sessionId);
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }, [sessionId, sessionStorageKey]);
+
+  // Hydrate last active chat session on mount (survives refresh & tab switching).
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const list = await refreshSessions();
+      if (cancelled || list.length === 0) return;
+      let storedId: string | null = null;
+      try {
+        storedId = localStorage.getItem(sessionStorageKey);
+      } catch {
+        storedId = null;
+      }
+      if (!storedId || !list.some((s) => s.id === storedId)) return;
+      try {
+        const detail = await fetchChatSession(auth.token, storedId);
+        if (!cancelled) {
+          hydrateSessionDetail(detail);
+        }
+      } catch (err) {
+        if (err instanceof AuthExpiredError) {
+          onSignOut();
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [auth.token, sessionStorageKey, refreshSessions, hydrateSessionDetail, onSignOut]);
+
+  const handleSelectSession = useCallback(
+    async (targetId: string) => {
+      try {
+        const detail = await fetchChatSession(auth.token, targetId);
+        hydrateSessionDetail(detail);
+        localStorage.setItem(sessionStorageKey, detail.id);
+      } catch (err) {
+        if (err instanceof AuthExpiredError) {
+          onSignOut();
+        }
+      }
+    },
+    [auth.token, hydrateSessionDetail, sessionStorageKey, onSignOut],
+  );
+
+  const handleDeleteSession = useCallback(
+    async (targetId: string) => {
+      try {
+        await deleteChatSession(auth.token, targetId);
+        setChatSessions((prev) => prev.filter((s) => s.id !== targetId));
+        if (sessionId === targetId) {
+          setMessages([]);
+          setSessionId(null);
+          setActiveResults([]);
+          setSelectedContext(null);
+          setPendingConfirmationId(null);
+          setPendingHighValueStep(0);
+          localStorage.removeItem(sessionStorageKey);
+        }
+      } catch (err) {
+        if (err instanceof AuthExpiredError) {
+          onSignOut();
+        }
+      }
+    },
+    [auth.token, sessionId, sessionStorageKey, onSignOut],
+  );
 
   const handleLanguageChange = useCallback((next: LanguageCode) => {
     setLanguage(next);
@@ -289,9 +429,10 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
       } finally {
         setStreaming(false);
         void refreshCartAndOrders();
+        void refreshSessions();
       }
     },
-    [auth.token, sessionId, activeResults, selectedContext, refreshCartAndOrders],
+    [auth.token, sessionId, activeResults, selectedContext, refreshCartAndOrders, refreshSessions, onSignOut],
   );
 
   const handleResetChat = useCallback(() => {
@@ -303,7 +444,12 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
     setPendingHighValueStep(0);
     setAgentState("thinking");
     setLoadingStage("Thinking");
-  }, []);
+    try {
+      localStorage.removeItem(sessionStorageKey);
+    } catch {
+      // Ignore storage errors
+    }
+  }, [sessionStorageKey]);
 
   const handleSelectAskMore = useCallback((card: SearchResultCard) => {
     setSelectedContext({
@@ -506,6 +652,10 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
             language={language}
             onLanguageChange={handleLanguageChange}
             onResetChat={handleResetChat}
+            sessions={chatSessions}
+            activeSessionId={sessionId}
+            onSelectSession={(id) => void handleSelectSession(id)}
+            onDeleteSession={(id) => void handleDeleteSession(id)}
             messages={messages}
             streaming={streaming}
             loadingStage={loadingStage}

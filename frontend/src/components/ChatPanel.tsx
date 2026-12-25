@@ -1,17 +1,21 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import {
   ArrowLeft,
   ArrowUp,
   ChevronDown,
+  History,
   Mic,
   MicOff,
   Square,
+  Trash2,
   Volume2,
   X,
 } from "lucide-react";
 import { getLanguageOption, type LanguageCode } from "../lib/i18n";
 import {
   synthesizeSpeech,
+  type ChatSessionSummary,
   type SearchResultCard,
   type SelectedContext,
   type ToolTraceEntry,
@@ -139,6 +143,10 @@ interface Props {
   language?: LanguageCode;
   onLanguageChange?: (lang: LanguageCode) => void;
   onResetChat?: () => void;
+  sessions?: ChatSessionSummary[];
+  activeSessionId?: string | null;
+  onSelectSession?: (sessionId: string) => void;
+  onDeleteSession?: (sessionId: string) => void;
   messages: ChatBubble[];
   streaming: boolean;
   loadingStage: string;
@@ -265,6 +273,18 @@ function HeroDotMatrixIcon() {
   );
 }
 
+function formatRelativeTime(iso: string): string {
+  const then = new Date(iso).getTime();
+  if (Number.isNaN(then)) return "";
+  const diffSec = Math.max(0, Math.floor((Date.now() - then) / 1000));
+  if (diffSec < 60) return "just now";
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h ago`;
+  return `${Math.floor(diffHr / 24)}d ago`;
+}
+
 export default function ChatPanel({
   authToken,
   userName,
@@ -272,6 +292,10 @@ export default function ChatPanel({
   language = "en",
   onLanguageChange,
   onResetChat,
+  sessions = [],
+  activeSessionId = null,
+  onSelectSession,
+  onDeleteSession,
   messages,
   streaming,
   loadingStage,
@@ -292,7 +316,52 @@ export default function ChatPanel({
   const langOpt = getLanguageOption(language);
   const [draft, setDraft] = useState("");
   const [ideasOpen, setIdeasOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [ideasPos, setIdeasPos] = useState<{ top: number; right: number; isMobile: boolean }>({
+    top: 112,
+    right: 24,
+    isMobile: false,
+  });
+  const [historyPos, setHistoryPos] = useState<{ top: number; left: number; isMobile: boolean }>({
+    top: 112,
+    left: 24,
+    isMobile: false,
+  });
+  const ideasBtnRef = useRef<HTMLButtonElement>(null);
+  const historyBtnRef = useRef<HTMLButtonElement>(null);
   const [listening, setListening] = useState(false);
+
+  const openIdeasPopover = () => {
+    setHistoryOpen(false);
+    if (ideasOpen) {
+      setIdeasOpen(false);
+      return;
+    }
+    const rect = ideasBtnRef.current?.getBoundingClientRect();
+    const isMobile = window.innerWidth < 640;
+    setIdeasPos({
+      top: rect ? rect.bottom + 8 : 112,
+      right: rect ? Math.max(16, window.innerWidth - rect.right) : 16,
+      isMobile,
+    });
+    setIdeasOpen(true);
+  };
+
+  const openHistoryPopover = () => {
+    setIdeasOpen(false);
+    if (historyOpen) {
+      setHistoryOpen(false);
+      return;
+    }
+    const rect = historyBtnRef.current?.getBoundingClientRect();
+    const isMobile = window.innerWidth < 640;
+    setHistoryPos({
+      top: rect ? rect.bottom + 8 : 112,
+      left: rect ? Math.max(16, rect.left) : 16,
+      isMobile,
+    });
+    setHistoryOpen(true);
+  };
   const [speakingId, setSpeakingId] = useState<string | null>(null);
   const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -397,58 +466,192 @@ export default function ChatPanel({
 
   return (
     <section className="flex h-full min-h-0 flex-col">
-      {messages.length >= 1 ? (
-        <div className="mx-auto w-full max-w-3xl shrink-0 px-1 pb-1 sm:px-2">
-          <div className="relative flex items-center justify-between gap-2 rounded-full border border-white/[0.08] bg-white/[0.04] px-2.5 py-1.5 backdrop-blur-xl">
-            <button
-              type="button"
-              onClick={() => {
-                setIdeasOpen(false);
-                onResetChat?.();
-              }}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium text-white/85 transition hover:bg-white/[0.08] hover:text-white"
-            >
-              <ArrowLeft className="h-3.5 w-3.5 text-[#FC8019]" />
-              New chat
-            </button>
+      {messages.length >= 1 || sessions.length > 0 ? (
+        <div className="relative z-30 mx-auto w-full max-w-3xl shrink-0 px-1 pb-1 sm:px-2">
+          <div className="flex items-center justify-between gap-2 rounded-full border border-white/[0.08] bg-white/[0.04] px-2.5 py-1.5 backdrop-blur-xl">
+            <div className="flex items-center gap-1">
+              {messages.length >= 1 ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIdeasOpen(false);
+                    setHistoryOpen(false);
+                    onResetChat?.();
+                  }}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium text-white/85 transition hover:bg-white/[0.08] hover:text-white"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5 text-[#FC8019]" />
+                  New chat
+                </button>
+              ) : null}
 
-            <button
-              type="button"
-              onClick={() => setIdeasOpen((open) => !open)}
-              className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-white/[0.08] bg-white/[0.04] px-2.5 py-1 text-xs font-medium text-white/80 transition hover:border-[#FC8019]/40 hover:text-white"
-              aria-expanded={ideasOpen}
-            >
-              Quick ideas
-              <ChevronDown
-                className={`h-3 w-3 transition-transform duration-150 ${
-                  ideasOpen ? "rotate-180" : ""
-                }`}
-              />
-            </button>
+              {sessions.length > 0 && onSelectSession ? (
+                <button
+                  ref={historyBtnRef}
+                  type="button"
+                  onClick={openHistoryPopover}
+                  aria-expanded={historyOpen}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium text-white/75 transition hover:bg-white/[0.08] hover:text-white"
+                >
+                  <History className="h-3.5 w-3.5 text-[#FFB088]" />
+                  <span>History</span>
+                  <span className="rounded-full bg-white/[0.07] px-1.5 font-mono text-[10px] tabular-nums text-white/60">
+                    {sessions.length}
+                  </span>
+                </button>
+              ) : null}
+            </div>
 
-            {ideasOpen ? (
-              <div className="absolute right-0 top-11 z-40 w-72 space-y-1 rounded-2xl border border-white/[0.12] bg-[#0B0C10]/95 p-2 shadow-2xl shadow-black/80 backdrop-blur-2xl">
-                {[...langOpt.marqueeRow1, ...langOpt.marqueeRow2].slice(0, 6).map((idea) => (
-                  <button
-                    key={idea}
-                    type="button"
-                    disabled={streaming}
-                    onClick={() => {
-                      setIdeasOpen(false);
-                      onSend(idea);
-                    }}
-                    className="block w-full cursor-pointer rounded-xl px-3 py-2 text-left text-xs text-white/80 transition hover:bg-white/[0.07] hover:text-white disabled:opacity-50"
-                  >
-                    {idea}
-                  </button>
-                ))}
-              </div>
+            {messages.length >= 1 ? (
+              <button
+                ref={ideasBtnRef}
+                type="button"
+                onClick={openIdeasPopover}
+                className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-white/[0.08] bg-white/[0.04] px-2.5 py-1 text-xs font-medium text-white/80 transition hover:border-[#FC8019]/40 hover:text-white"
+                aria-expanded={ideasOpen}
+              >
+                Quick ideas
+                <ChevronDown
+                  className={`h-3 w-3 transition-transform duration-150 ${
+                    ideasOpen ? "rotate-180" : ""
+                  }`}
+                />
+              </button>
             ) : null}
           </div>
         </div>
       ) : null}
 
-      <div className="flex-1 overflow-y-auto px-1 py-4 sm:px-2 sm:py-5">
+      {/* Portal Quick ideas dropdown above ALL message bubbles / backdrop-blur layers */}
+      {ideasOpen && typeof document !== "undefined"
+        ? createPortal(
+            <>
+              <div
+                className="fixed inset-0 z-[50] bg-black/30"
+                onClick={() => setIdeasOpen(false)}
+                aria-hidden="true"
+              />
+              <div
+                role="menu"
+                aria-label="Quick ideas"
+                style={
+                  ideasPos.isMobile
+                    ? { top: ideasPos.top }
+                    : { top: ideasPos.top, right: ideasPos.right }
+                }
+                className={`fixed z-[60] space-y-1 rounded-2xl border border-white/15 bg-[#0B0D13]/96 p-2 shadow-2xl shadow-black/90 backdrop-blur-2xl ${
+                  ideasPos.isMobile ? "left-4 right-4" : "w-80"
+                }`}
+              >
+                {[...langOpt.marqueeRow1, ...langOpt.marqueeRow2].slice(0, 6).map((idea) => (
+                  <button
+                    key={idea}
+                    type="button"
+                    role="menuitem"
+                    disabled={streaming}
+                    onClick={() => {
+                      setIdeasOpen(false);
+                      onSend(idea);
+                    }}
+                    className="block w-full cursor-pointer rounded-xl px-3 py-2 text-left text-xs text-white/85 transition hover:bg-white/[0.08] hover:text-white disabled:opacity-50"
+                  >
+                    {idea}
+                  </button>
+                ))}
+              </div>
+            </>,
+            document.body,
+          )
+        : null}
+
+      {/* Portal History switcher above ALL message bubbles */}
+      {historyOpen && typeof document !== "undefined"
+        ? createPortal(
+            <>
+              <div
+                className="fixed inset-0 z-[50] bg-black/30"
+                onClick={() => setHistoryOpen(false)}
+                aria-hidden="true"
+              />
+              <div
+                role="dialog"
+                aria-label="Chat history"
+                style={
+                  historyPos.isMobile
+                    ? { top: historyPos.top }
+                    : { top: historyPos.top, left: historyPos.left }
+                }
+                className={`fixed z-[60] max-h-[60dvh] overflow-y-auto rounded-2xl border border-white/15 bg-[#0B0D13]/96 p-2.5 shadow-2xl shadow-black/90 backdrop-blur-2xl ${
+                  historyPos.isMobile ? "left-4 right-4" : "w-80"
+                }`}
+              >
+                <div className="mb-1.5 flex items-center justify-between px-2 py-1">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-white/55">
+                    Saved chats
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setHistoryOpen(false)}
+                    aria-label="Close history"
+                    className="cursor-pointer rounded-full p-1 text-white/50 hover:bg-white/10 hover:text-white"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+
+                {sessions.length === 0 ? (
+                  <p className="px-2 py-4 text-center text-xs text-[var(--text-muted)]">
+                    No saved chats yet.
+                  </p>
+                ) : (
+                  <ul className="space-y-1">
+                    {sessions.map((s) => {
+                      const active = s.id === activeSessionId;
+                      return (
+                        <li
+                          key={s.id}
+                          className={`group flex items-center gap-1 rounded-xl border px-2 py-1.5 transition ${
+                            active
+                              ? "border-[#FC8019]/40 bg-[#FC8019]/12"
+                              : "border-transparent hover:bg-white/[0.06]"
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setHistoryOpen(false);
+                              onSelectSession?.(s.id);
+                            }}
+                            className="min-w-0 flex-1 cursor-pointer text-left"
+                          >
+                            <p className="truncate text-xs font-medium text-white/90">{s.title}</p>
+                            <p className="mt-0.5 text-[10px] text-[var(--text-muted)]">
+                              {s.message_count} msg{s.message_count === 1 ? "" : "s"} ·{" "}
+                              {formatRelativeTime(s.updated_at)}
+                            </p>
+                          </button>
+                          {onDeleteSession ? (
+                            <button
+                              type="button"
+                              onClick={() => onDeleteSession(s.id)}
+                              aria-label={`Delete chat ${s.title}`}
+                              className="cursor-pointer rounded-lg p-1.5 text-white/40 transition hover:bg-red-500/15 hover:text-red-300"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          ) : null}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+            </>,
+            document.body,
+          )
+        : null}
+
+      <div className="relative z-10 flex-1 overflow-y-auto px-1 py-4 sm:px-2 sm:py-5">
         <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col gap-4">
           {messages.length === 0 ? (
             <div className="my-auto flex flex-col items-center justify-center px-2 text-center">

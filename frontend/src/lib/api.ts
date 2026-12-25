@@ -586,6 +586,62 @@ export function fetchEvalResults(): Promise<EvalRunReport[]> {
   return apiJson<EvalRunReport[]>("/api/evals/results");
 }
 
+export interface ChatSessionSummary {
+  id: string;
+  title: string;
+  message_count: number;
+  pending_confirmation_id: string | null;
+  pending_high_value_step: number;
+  updated_at: string;
+}
+
+export interface ChatSessionMessage {
+  id: string;
+  role: "user" | "assistant" | "system";
+  content: string;
+  tool_trace: ToolTraceEntry[];
+  security_events: SecurityInterceptEvent[];
+  trust_receipt: TrustReceiptPayload | null;
+  metadata_json?: {
+    tool_calls?: ToolTraceEntry[];
+    dish_cards?: SearchResultCard[];
+    follow_ups?: string[];
+    trust_receipt?: TrustReceiptPayload | null;
+    security_notices?: SecurityInterceptEvent[];
+    confirmation_id?: string | null;
+  };
+  created_at: string;
+}
+
+export interface ChatSessionDetail {
+  id: string;
+  title: string;
+  pending_confirmation_id: string | null;
+  pending_high_value_step: number;
+  updated_at: string;
+  messages: ChatSessionMessage[];
+}
+
+export function fetchChatSessions(token: string): Promise<ChatSessionSummary[]> {
+  return apiJson<ChatSessionSummary[]>("/api/chat/sessions", { method: "GET" }, token);
+}
+
+export function fetchChatSession(token: string, sessionId: string): Promise<ChatSessionDetail> {
+  return apiJson<ChatSessionDetail>(
+    `/api/chat/sessions/${encodeURIComponent(sessionId)}`,
+    { method: "GET" },
+    token,
+  );
+}
+
+export function deleteChatSession(token: string, sessionId: string): Promise<void> {
+  return apiJson<void>(
+    `/api/chat/sessions/${encodeURIComponent(sessionId)}`,
+    { method: "DELETE" },
+    token,
+  );
+}
+
 export async function synthesizeSpeech(token: string, text: string): Promise<Blob | null> {
   try {
     const response = await fetch(`${getApiBaseUrl()}/api/voice/tts`, {

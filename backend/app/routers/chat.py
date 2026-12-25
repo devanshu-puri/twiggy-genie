@@ -9,11 +9,12 @@ import os
 from collections.abc import AsyncIterator
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select, text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent.graph import run_genie_turn
@@ -21,6 +22,7 @@ from app.agent.llm_router import LLMRouter, SlidingWindowRateLimiter
 from app.agent.mcp_client import TwiggyMCPClient
 from app.database import get_db
 from app.models import ChatMessage, ChatSession, User
+from app.models.base import utc_now
 from app.routers.auth import get_current_user
 from app.services.order_service import OrderError, get_user_order, list_user_orders
 
@@ -92,6 +94,49 @@ async def _build_order_memory_summary(session: AsyncSession, user_id: str) -> st
     return "\n".join(lines)
 
 
+async def ensure_chat_schema(engine: Any) -> None:
+    """Additively add ``chat_messages.metadata_json`` if missing (safe on live Neon/SQLite)."""
+    try:
+        dialect = engine.dialect.name
+        async with engine.begin() as conn:
+            if dialect == "postgresql":
+                await conn.execute(
+                    text(
+                        "ALTER TABLE chat_messages "
+                        "ADD COLUMN IF NOT EXISTS metadata_json JSONB"
+                    )
+                )
+            elif dialect == "sqlite":
+                cols = await conn.execute(text("PRAGMA table_info(chat_messages)"))
+                names = {row[1] for row in cols.fetchall()}
+                if names and "metadata_json" not in names:
+                    await conn.execute(
+                        text("ALTER TABLE chat_messages ADD COLUMN metadata_json JSON")
+                    )
+    except (SQLAlchemyError, OSError) as exc:
+        logger.warning("Skipping additive metadata_json migration: %s", type(exc).__name__)
+
+
+def _serialize_chat_message(m: ChatMessage) -> dict[str, Any]:
+    meta = dict(m.metadata_json or {})
+    if "tool_calls" not in meta and m.tool_trace:
+        meta["tool_calls"] = m.tool_trace
+    if "trust_receipt" not in meta and m.trust_receipt:
+        meta["trust_receipt"] = m.trust_receipt
+    if "security_notices" not in meta and m.security_events:
+        meta["security_notices"] = m.security_events
+    return {
+        "id": m.id,
+        "role": m.role,
+        "content": m.content,
+        "tool_trace": m.tool_trace or [],
+        "security_events": m.security_events or [],
+        "trust_receipt": m.trust_receipt,
+        "metadata_json": meta,
+        "created_at": m.created_at.isoformat(),
+    }
+
+
 async def _get_or_create_chat_session(
     db: AsyncSession,
     user_id: str,
@@ -111,7 +156,7 @@ async def _get_or_create_chat_session(
             )
         return existing
 
-    title = first_message.strip()[:60] or "New order chat"
+    title = first_message.strip()[:50] or "New order chat"
     created = ChatSession(user_id=user_id, title=title)
     db.add(created)
     await db.flush()
@@ -134,22 +179,81 @@ async def list_chat_sessions(
     db: AsyncSession = Depends(get_db),
 ) -> list[dict[str, Any]]:
     stmt = (
-        select(ChatSession)
+        select(ChatSession, func.count(ChatMessage.id).label("msg_count"))
+        .outerjoin(ChatMessage, ChatMessage.session_id == ChatSession.id)
         .where(ChatSession.user_id == current_user.id)
+        .group_by(ChatSession.id)
         .order_by(ChatSession.updated_at.desc())
-        .limit(20)
+        .limit(30)
     )
-    sessions = list((await db.scalars(stmt)).all())
+    rows = (await db.execute(stmt)).all()
     return [
         {
             "id": s.id,
             "title": s.title,
+            "message_count": int(msg_count or 0),
             "pending_confirmation_id": s.pending_confirmation_id,
             "pending_high_value_step": s.pending_high_value_step,
             "updated_at": s.updated_at.isoformat(),
         }
-        for s in sessions
+        for s, msg_count in rows
     ]
+
+
+@router.get("/chat/sessions/{session_id}")
+async def read_chat_session(
+    session_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    chat_session = await db.scalar(
+        select(ChatSession).where(
+            ChatSession.id == session_id,
+            ChatSession.user_id == current_user.id,
+        )
+    )
+    if chat_session is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "ERR_SESSION_NOT_FOUND", "message": "Chat session not found."},
+        )
+    stmt = (
+        select(ChatMessage)
+        .where(ChatMessage.session_id == session_id)
+        .order_by(ChatMessage.created_at.asc())
+    )
+    rows = list((await db.scalars(stmt)).all())
+    return {
+        "id": chat_session.id,
+        "title": chat_session.title,
+        "pending_confirmation_id": chat_session.pending_confirmation_id,
+        "pending_high_value_step": chat_session.pending_high_value_step,
+        "updated_at": chat_session.updated_at.isoformat(),
+        "messages": [_serialize_chat_message(m) for m in rows],
+    }
+
+
+@router.delete("/chat/sessions/{session_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_chat_session(
+    session_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    chat_session = await db.scalar(
+        select(ChatSession).where(
+            ChatSession.id == session_id,
+            ChatSession.user_id == current_user.id,
+        )
+    )
+    if chat_session is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "ERR_SESSION_NOT_FOUND", "message": "Chat session not found."},
+        )
+    _SESSION_ACTIVE_RESULTS.pop(session_id, None)
+    await db.delete(chat_session)
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get("/chat/sessions/{session_id}/messages")
@@ -175,18 +279,7 @@ async def read_chat_messages(
         .order_by(ChatMessage.created_at.asc())
     )
     rows = list((await db.scalars(stmt)).all())
-    return [
-        {
-            "id": m.id,
-            "role": m.role,
-            "content": m.content,
-            "tool_trace": m.tool_trace or [],
-            "security_events": m.security_events or [],
-            "trust_receipt": m.trust_receipt,
-            "created_at": m.created_at.isoformat(),
-        }
-        for m in rows
-    ]
+    return [_serialize_chat_message(m) for m in rows]
 
 
 @router.post("/chat/stream")
@@ -263,11 +356,20 @@ async def chat_stream(
                 )
                 if result.search_results:
                     _SESSION_ACTIVE_RESULTS[session_id] = result.search_results
-                # Persist updated confirmation state and assistant turn.
+                # Persist updated confirmation state and assistant turn with full UI metadata.
                 refreshed = await db.get(ChatSession, session_id)
                 if refreshed is not None:
                     refreshed.pending_confirmation_id = result.pending_confirmation_id
                     refreshed.pending_high_value_step = result.pending_high_value_step
+                    refreshed.updated_at = utc_now()
+                metadata_json: dict[str, Any] = {
+                    "tool_calls": result.tool_trace or [],
+                    "dish_cards": result.search_results or [],
+                    "follow_ups": result.quick_replies or [],
+                    "trust_receipt": result.trust_receipt,
+                    "security_notices": result.security_events or [],
+                    "confirmation_id": result.pending_confirmation_id,
+                }
                 db.add(
                     ChatMessage(
                         session_id=session_id,
@@ -276,6 +378,7 @@ async def chat_stream(
                         tool_trace=result.tool_trace or None,
                         security_events=result.security_events or None,
                         trust_receipt=result.trust_receipt,
+                        metadata_json=metadata_json,
                     )
                 )
                 await db.commit()
@@ -371,12 +474,17 @@ async def confirm_pending_order(
 
     chat_session.pending_confirmation_id = result.pending_confirmation_id
     chat_session.pending_high_value_step = result.pending_high_value_step
+    chat_session.updated_at = utc_now()
     db.add(
         ChatMessage(
             session_id=chat_session.id,
             role="assistant",
             content=result.assistant_text,
             tool_trace=result.tool_trace or None,
+            metadata_json={
+                "tool_calls": result.tool_trace or [],
+                "confirmation_id": result.pending_confirmation_id,
+            },
         )
     )
     await db.commit()
