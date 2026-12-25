@@ -140,6 +140,15 @@ def _register_tools(server: FastMCP) -> None:
             int | None,
             Field(ge=0, le=5, description="Maximum spice level (0 to 5)."),
         ] = None,
+        jain_only: Annotated[
+            bool,
+            Field(
+                description=(
+                    "If true, return only Jain-friendly dishes (automatically enforced when "
+                    "profile.diet=='jain' or query mentions 'jain')."
+                )
+            ),
+        ] = False,
         only_open: Annotated[
             bool,
             Field(description="If true (default), return only currently open restaurants."),
@@ -165,6 +174,7 @@ def _register_tools(server: FastMCP) -> None:
                 max_eta_minutes=max_eta_minutes,
                 min_spice=min_spice,
                 max_spice=max_spice,
+                jain_only=jain_only,
                 only_open=only_open,
                 limit=limit,
             )

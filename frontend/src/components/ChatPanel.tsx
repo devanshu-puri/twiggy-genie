@@ -1,6 +1,8 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
+  ArrowLeft,
   ArrowUp,
+  ChevronDown,
   Mic,
   MicOff,
   Square,
@@ -133,8 +135,10 @@ function stripForSpeech(text: string): string {
 interface Props {
   authToken?: string;
   userName?: string;
+  userCity?: string;
   language?: LanguageCode;
   onLanguageChange?: (lang: LanguageCode) => void;
+  onResetChat?: () => void;
   messages: ChatBubble[];
   streaming: boolean;
   loadingStage: string;
@@ -264,8 +268,10 @@ function HeroDotMatrixIcon() {
 export default function ChatPanel({
   authToken,
   userName,
+  userCity = "Bengaluru",
   language = "en",
   onLanguageChange,
+  onResetChat,
   messages,
   streaming,
   loadingStage,
@@ -285,6 +291,7 @@ export default function ChatPanel({
   const firstName = (userName ?? "there").trim().split(/\s+/)[0] || "there";
   const langOpt = getLanguageOption(language);
   const [draft, setDraft] = useState("");
+  const [ideasOpen, setIdeasOpen] = useState(false);
   const [listening, setListening] = useState(false);
   const [speakingId, setSpeakingId] = useState<string | null>(null);
   const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
@@ -390,6 +397,57 @@ export default function ChatPanel({
 
   return (
     <section className="flex h-full min-h-0 flex-col">
+      {messages.length >= 1 ? (
+        <div className="mx-auto w-full max-w-3xl shrink-0 px-1 pb-1 sm:px-2">
+          <div className="relative flex items-center justify-between gap-2 rounded-full border border-white/[0.08] bg-white/[0.04] px-2.5 py-1.5 backdrop-blur-xl">
+            <button
+              type="button"
+              onClick={() => {
+                setIdeasOpen(false);
+                onResetChat?.();
+              }}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium text-white/85 transition hover:bg-white/[0.08] hover:text-white"
+            >
+              <ArrowLeft className="h-3.5 w-3.5 text-[#FC8019]" />
+              New chat
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIdeasOpen((open) => !open)}
+              className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-white/[0.08] bg-white/[0.04] px-2.5 py-1 text-xs font-medium text-white/80 transition hover:border-[#FC8019]/40 hover:text-white"
+              aria-expanded={ideasOpen}
+            >
+              Quick ideas
+              <ChevronDown
+                className={`h-3 w-3 transition-transform duration-150 ${
+                  ideasOpen ? "rotate-180" : ""
+                }`}
+              />
+            </button>
+
+            {ideasOpen ? (
+              <div className="absolute right-0 top-11 z-40 w-72 space-y-1 rounded-2xl border border-white/[0.12] bg-[#0B0C10]/95 p-2 shadow-2xl shadow-black/80 backdrop-blur-2xl">
+                {[...langOpt.marqueeRow1, ...langOpt.marqueeRow2].slice(0, 6).map((idea) => (
+                  <button
+                    key={idea}
+                    type="button"
+                    disabled={streaming}
+                    onClick={() => {
+                      setIdeasOpen(false);
+                      onSend(idea);
+                    }}
+                    className="block w-full cursor-pointer rounded-xl px-3 py-2 text-left text-xs text-white/80 transition hover:bg-white/[0.07] hover:text-white disabled:opacity-50"
+                  >
+                    {idea}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+
       <div className="flex-1 overflow-y-auto px-1 py-4 sm:px-2 sm:py-5">
         <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col gap-4">
           {messages.length === 0 ? (
@@ -523,6 +581,38 @@ export default function ChatPanel({
                       onConfirm={onConfirm}
                       onCancel={onCancelPreview}
                     />
+                  </div>
+                ) : null}
+
+                {/* Contextual zero-dead-end follow-up chips under the latest assistant bubble */}
+                {msg.role === "assistant" &&
+                !streaming &&
+                !msg.trustReceipt &&
+                !(msg.quickReplies && msg.quickReplies.length > 0) &&
+                msg.content &&
+                msg.id === messages[messages.length - 1]?.id ? (
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {(/no\s+(?:matching|open|safe|dishes|restaurants)|couldn'?t\s+find|0\s+matches|none\s+matched|not\s+available|adjust|try\s+a\s+higher/i.test(
+                      msg.content,
+                    )
+                      ? ["Search up to ₹450", `Show top safe dishes in ${userCity}`, "Start fresh"]
+                      : ["Make it two", "Something less spicy", "Preview order"]
+                    ).map((chip) => (
+                      <button
+                        key={chip}
+                        type="button"
+                        onClick={() => {
+                          if (chip === "Start fresh") {
+                            onResetChat?.();
+                          } else {
+                            onSend(chip);
+                          }
+                        }}
+                        className="cursor-pointer rounded-full border border-white/[0.09] bg-white/[0.04] px-3 py-1 text-xs text-white/80 transition hover:border-[#FC8019]/45 hover:bg-[#FC8019]/12 hover:text-white"
+                      >
+                        {chip}
+                      </button>
+                    ))}
                   </div>
                 ) : null}
               </div>

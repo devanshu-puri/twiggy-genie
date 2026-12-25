@@ -38,6 +38,7 @@ interface Props {
   onSignOut?: () => void;
   onOpenMobileCart?: () => void;
   onOpenMobileWiretap?: () => void;
+  onResetHome?: () => void;
 }
 
 const NAV_ITEMS: Array<{ key: AppRouteKey; label: string; path: string; icon: typeof Sparkles }> = [
@@ -73,6 +74,7 @@ export default function AppHeader({
   onSignOut,
   onOpenMobileCart,
   onOpenMobileWiretap,
+  onResetHome,
 }: Props) {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [prefsOpen, setPrefsOpen] = useState(false);
@@ -121,7 +123,13 @@ export default function AppHeader({
         <div className="relative flex min-w-0 items-center gap-2.5" ref={popoverRef}>
           <button
             type="button"
-            onClick={() => onNavigate("/")}
+            onClick={() => {
+              if (activeRoute === "genie" && onResetHome) {
+                onResetHome();
+              } else {
+                onNavigate("/");
+              }
+            }}
             className="flex shrink-0 cursor-pointer items-center gap-2.5 text-left"
           >
             <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-[#FF5200] to-[#FC8019] text-white shadow-[0_0_22px_rgba(255,82,0,0.45)] ring-1 ring-white/25">
@@ -235,7 +243,13 @@ export default function AppHeader({
               <button
                 key={key}
                 type="button"
-                onClick={() => onNavigate(path)}
+                onClick={() => {
+                  if (key === "genie" && active && onResetHome) {
+                    onResetHome();
+                  } else {
+                    onNavigate(path);
+                  }
+                }}
                 className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition ${
                   active
                     ? "bg-[#FC8019]/18 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.14)] ring-1 ring-[#FC8019]/40"

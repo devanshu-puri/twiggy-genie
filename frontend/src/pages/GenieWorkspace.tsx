@@ -294,6 +294,17 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
     [auth.token, sessionId, activeResults, selectedContext, refreshCartAndOrders],
   );
 
+  const handleResetChat = useCallback(() => {
+    setMessages([]);
+    setSessionId(null);
+    setActiveResults([]);
+    setSelectedContext(null);
+    setPendingConfirmationId(null);
+    setPendingHighValueStep(0);
+    setAgentState("thinking");
+    setLoadingStage("Thinking");
+  }, []);
+
   const handleSelectAskMore = useCallback((card: SearchResultCard) => {
     setSelectedContext({
       restaurant_id: card.restaurant_id,
@@ -461,6 +472,7 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
         onSignOut={onSignOut}
         onOpenMobileCart={() => setMobileSheet("cart")}
         onOpenMobileWiretap={() => setMobileSheet("wiretap")}
+        onResetHome={handleResetChat}
       />
 
       {/* Mobile-only slim 1-line weather & diet context pill */}
@@ -490,8 +502,10 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
           <ChatPanel
             authToken={auth.token}
             userName={auth.user.name}
+            userCity={profile.city}
             language={language}
             onLanguageChange={handleLanguageChange}
+            onResetChat={handleResetChat}
             messages={messages}
             streaming={streaming}
             loadingStage={loadingStage}

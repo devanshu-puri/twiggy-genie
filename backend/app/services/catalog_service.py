@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -139,6 +140,88 @@ async def find_safe_alternatives(
     return [item for _rank, item in candidates[: max(1, limit)]]
 
 
+_SEARCH_STOPWORDS = frozenset(
+    {
+        "light",
+        "heavy",
+        "quick",
+        "fast",
+        "jain",
+        "veg",
+        "vegetarian",
+        "nonveg",
+        "food",
+        "meal",
+        "dish",
+        "dishes",
+        "lunch",
+        "dinner",
+        "breakfast",
+        "snack",
+        "snacks",
+        "something",
+        "nice",
+        "good",
+        "best",
+        "nearby",
+        "open",
+        "under",
+        "rs",
+        "rupees",
+        "cheap",
+        "budget",
+        "in",
+        "at",
+        "of",
+        "the",
+        "for",
+        "a",
+        "an",
+        "to",
+        "with",
+        "no",
+        "or",
+        "and",
+        "show",
+        "me",
+        "find",
+        "give",
+    }
+)
+
+_SPELLING_VARIANT_GROUPS: tuple[tuple[str, ...], ...] = (
+    ("kadhai", "kadai", "karahi"),
+    ("biryani", "biriyani"),
+    ("kathi", "kati"),
+    ("chilli", "chili", "chilly"),
+    ("paneer", "panir"),
+)
+
+
+def _tokenize_search_query(query: str | None) -> tuple[list[str], bool]:
+    """Return (meaningful_tokens, mentions_jain) after stripping filler/meal-time words."""
+    if not query or not query.strip():
+        return [], False
+    raw_tokens = re.findall(r"[a-z0-9]+", query.lower())
+    mentions_jain = "jain" in raw_tokens
+    meaningful = [tok for tok in raw_tokens if tok not in _SEARCH_STOPWORDS]
+    return meaningful, mentions_jain
+
+
+def _token_variants(token: str) -> set[str]:
+    variants = {token}
+    for group in _SPELLING_VARIANT_GROUPS:
+        if token in group:
+            variants.update(group)
+    return variants
+
+
+def _matches_tokens(tokens: list[str], haystack: str) -> bool:
+    if not tokens:
+        return True
+    return all(any(variant in haystack for variant in _token_variants(tok)) for tok in tokens)
+
+
 async def search_restaurants_with_meta(
     session: AsyncSession,
     profile: Profile,
@@ -151,6 +234,7 @@ async def search_restaurants_with_meta(
     max_eta_minutes: int | None = None,
     min_spice: int | None = None,
     max_spice: int | None = None,
+    jain_only: bool = False,
     only_open: bool = True,
     limit: int = 5,
     max_dishes_per_restaurant: int = 3,
@@ -165,7 +249,8 @@ async def search_restaurants_with_meta(
         stmt = stmt.where(Restaurant.rating >= min_rating)
 
     restaurants = list((await session.scalars(stmt)).all())
-    query_lower = query.strip().lower() if query and query.strip() else None
+    meaningful_tokens, mentions_jain = _tokenize_search_query(query)
+    enforce_jain = jain_only or profile.diet == "jain" or mentions_jain
 
     hidden_allergen = 0
     hidden_diet = 0
@@ -182,13 +267,8 @@ async def search_restaurants_with_meta(
         distance_km = round(
             haversine_km(profile.lat, profile.lng, restaurant.lat, restaurant.lng), 2
         )
-        rest_name_matches = bool(
-            query_lower
-            and (
-                query_lower in restaurant.name.lower()
-                or query_lower in restaurant.cuisine.lower()
-            )
-        )
+        rest_haystack = f"{restaurant.name} {restaurant.cuisine}".lower()
+        rest_matches = bool(meaningful_tokens and _matches_tokens(meaningful_tokens, rest_haystack))
 
         matched_dishes: list[DishResponse] = []
         for dish in restaurant.dishes:
@@ -209,6 +289,9 @@ async def search_restaurants_with_meta(
                     hidden_diet += 1
                 continue
 
+            if enforce_jain and not dish.jain_friendly:
+                hidden_diet += 1
+                continue
             if max_price is not None and dish.price > max_price:
                 hidden_budget += 1
                 continue
@@ -216,8 +299,10 @@ async def search_restaurants_with_meta(
                 continue
             if max_spice is not None and dish.spice_level > max_spice:
                 continue
-            if query_lower and not rest_name_matches and query_lower not in dish.name.lower():
-                continue
+            if meaningful_tokens and not rest_matches:
+                combined_haystack = f"{rest_haystack} {dish.name.lower()}"
+                if not _matches_tokens(meaningful_tokens, combined_haystack):
+                    continue
 
             _dist, eta = compute_dish_eta(
                 profile.lat, profile.lng, restaurant.lat, restaurant.lng, dish.prep_minutes
@@ -283,6 +368,7 @@ async def search_restaurants(
     max_eta_minutes: int | None = None,
     min_spice: int | None = None,
     max_spice: int | None = None,
+    jain_only: bool = False,
     only_open: bool = True,
     limit: int = 5,
     max_dishes_per_restaurant: int = 3,
@@ -299,6 +385,7 @@ async def search_restaurants(
         max_eta_minutes=max_eta_minutes,
         min_spice=min_spice,
         max_spice=max_spice,
+        jain_only=jain_only,
         only_open=only_open,
         limit=limit,
         max_dishes_per_restaurant=max_dishes_per_restaurant,
