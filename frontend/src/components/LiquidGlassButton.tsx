@@ -38,13 +38,13 @@ export default function LiquidGlassButton({
       type={type}
       disabled={disabled}
       className={`group inline-flex shrink-0 cursor-pointer items-center justify-center rounded-full transition-transform duration-150 active:scale-95 disabled:cursor-not-allowed disabled:opacity-45 ${
-        VARIANT_RIM[variant]
-      } ${className}`}
+        isCircle ? "h-[39px] w-[39px] aspect-square" : ""
+      } ${VARIANT_RIM[variant]} ${className}`}
       {...rest}
     >
       <span
-        className={`liquid-glass-surface inline-flex w-full items-center justify-center gap-1.5 rounded-full font-semibold transition-colors duration-150 ${
-          isCircle ? "h-9 w-9" : "px-4 py-2 text-xs tracking-[-0.01em]"
+        className={`liquid-glass-surface inline-flex items-center justify-center gap-1.5 rounded-full font-semibold transition-colors duration-150 ${
+          isCircle ? "h-full w-full" : "w-full px-4 py-2 text-xs tracking-[-0.01em]"
         } ${VARIANT_TEXT[variant]}`}
       >
         {children}
