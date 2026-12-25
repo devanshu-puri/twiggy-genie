@@ -106,7 +106,7 @@ export default function CartDrawer({
 
             <div className="flex items-center justify-between border-t border-white/10 pt-3 text-sm font-semibold">
               <span className="text-[var(--text-muted)]">Total</span>
-              <span className="font-display text-xl text-[#FC8019]">₹{cart.total}</span>
+              <span className="font-mono text-base tabular-nums text-[#FC8019]">₹{cart.total}</span>
             </div>
 
             <button

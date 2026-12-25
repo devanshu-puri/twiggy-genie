@@ -110,7 +110,7 @@ export default function RestaurantCarousel({
                 <span className="min-w-0 truncate text-xs font-medium text-[var(--text-primary)]">
                   {card.dish_name}
                 </span>
-                <span className="font-display shrink-0 text-lg font-bold tabular-nums text-[#FC8019]">
+                <span className="shrink-0 font-mono text-sm font-semibold tabular-nums text-[#FC8019]">
                   ₹{card.price}
                 </span>
               </div>
