@@ -1,14 +1,11 @@
-import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
   ArrowUp,
   ChevronDown,
-  Flame,
   Mic,
   MicOff,
-  Moon,
   Sparkles,
   Square,
-  Utensils,
   Volume2,
   X,
   Zap,
@@ -207,7 +204,121 @@ function ToolTracePill({ toolTrace }: { toolTrace: ToolTraceEntry[] }) {
   );
 }
 
-const BENTO_ICONS = [Flame, Moon, Utensils, Sparkles] as const;
+const MARQUEE_ROW_1 = [
+  "What to order at Royal Darbar 61",
+  "Kadhai chicken under ₹400 nearby",
+  "Spicy veg under ₹300 in 30 min, no peanuts",
+  "Kuch teekha mangao ₹300 ke andar",
+];
+
+const MARQUEE_ROW_2 = [
+  "Late-night open biryani under ₹350",
+  "Something nice",
+  "Light Jain lunch under ₹350",
+  "Order 10 paneer biryanis for the office",
+];
+
+/** Standalone 40x40px OLED 7x7 dot-matrix emblem (no pill border, no text). */
+function HeroDotMatrixIcon() {
+  const GRID = 7;
+  const REST = 0.14;
+  const DOT_SIZE = 3.5;
+  const STEP = 5.4;
+  const OFFSET = (40 - (GRID - 1) * STEP - DOT_SIZE) / 2;
+
+  const [reducedMotion, setReducedMotion] = useState(false);
+  const [ops, setOps] = useState<number[]>(() => new Array<number>(GRID * GRID).fill(REST));
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !window.matchMedia) return;
+    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    setReducedMotion(mq.matches);
+    const handler = (ev: MediaQueryListEvent) => setReducedMotion(ev.matches);
+    mq.addEventListener("change", handler);
+    return () => mq.removeEventListener("change", handler);
+  }, []);
+
+  useEffect(() => {
+    if (reducedMotion) {
+      const staticOps = new Array<number>(GRID * GRID).fill(REST);
+      staticOps[3 * GRID + 3] = 1.0;
+      [
+        [2, 3], [4, 3], [3, 2], [3, 4],
+        [2, 2], [4, 2], [2, 4], [4, 4],
+      ].forEach(([x, y]) => {
+        staticOps[y * GRID + x] = 0.55;
+      });
+      setOps(staticOps);
+      return;
+    }
+
+    let rafId = 0;
+    const start = performance.now();
+    const tick = (now: number) => {
+      const t = (now - start) / 1000;
+      const radius = (t * 2.6) % 5.2;
+      const next = new Array<number>(GRID * GRID).fill(REST);
+      for (let y = 0; y < GRID; y++) {
+        for (let x = 0; x < GRID; x++) {
+          const dist = Math.hypot(x - 3, y - 3);
+          const delta = radius - dist;
+          if (delta >= -0.35 && delta <= 1.9) {
+            const raw = delta < 0 ? 1 + delta / 0.35 : 1 - delta / 1.9;
+            next[y * GRID + x] =
+              raw >= 0.72 ? 1.0 : raw >= 0.42 ? 0.55 : raw >= 0.18 ? 0.25 : REST;
+          }
+        }
+      }
+      setOps(next);
+      rafId = window.requestAnimationFrame(tick);
+    };
+    rafId = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [reducedMotion]);
+
+  const coords = useMemo(() => {
+    const list: Array<{ key: number; x: number; y: number }> = [];
+    for (let y = 0; y < GRID; y++) {
+      for (let x = 0; x < GRID; x++) {
+        list.push({ key: y * GRID + x, x: OFFSET + x * STEP, y: OFFSET + y * STEP });
+      }
+    }
+    return list;
+  }, [OFFSET]);
+
+  return (
+    <svg
+      width={40}
+      height={40}
+      viewBox="0 0 40 40"
+      fill="none"
+      className="shrink-0 overflow-visible"
+      aria-hidden="true"
+    >
+      {coords.map(({ key, x, y }) => {
+        const op = ops[key];
+        const isLit = op > REST;
+        return (
+          <rect
+            key={key}
+            x={x}
+            y={y}
+            width={DOT_SIZE}
+            height={DOT_SIZE}
+            rx={1.1}
+            fill="#FC8019"
+            opacity={op}
+            style={
+              isLit
+                ? { filter: `drop-shadow(0 0 ${op === 1.0 ? 3.2 : 1.6}px rgba(252,128,25,0.65))` }
+                : undefined
+            }
+          />
+        );
+      })}
+    </svg>
+  );
+}
 
 export default function ChatPanel({
   authToken,
@@ -343,42 +454,44 @@ export default function ChatPanel({
       <div className="flex-1 overflow-y-auto px-1 py-4 sm:px-2 sm:py-5">
         <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col gap-4">
           {messages.length === 0 ? (
-            <div className="my-auto flex flex-col items-center justify-center gap-6 px-2 text-center">
-              <AgentStatusPill state="thinking" label="Genie ready" />
-
-              <div>
-                <h1 className="text-3xl font-extrabold tracking-tight text-white sm:text-5xl">
-                  Hey{" "}
-                  <span className="bg-gradient-to-r from-[#FFD1B3] via-[#FC8019] to-[#FF5200] bg-clip-text text-transparent">
-                    {firstName}
-                  </span>
-                  , what are we eating?
-                </h1>
-                <p className="mx-auto mt-3 max-w-md text-sm leading-relaxed text-[var(--text-muted)]">
-                  Diet, allergens, and address are enforced in code over <code>/mcp</code>. Compare
-                  safely and approve the Trust Receipt before placing any order.
-                </p>
+            <div className="my-auto flex flex-col items-center justify-center px-2 text-center">
+              <div className="mb-5">
+                <HeroDotMatrixIcon />
               </div>
 
-              <div className="grid w-full max-w-2xl grid-cols-1 gap-2.5 min-[360px]:grid-cols-2 sm:gap-3">
-                {chipList.slice(0, 4).map((chip, idx) => {
-                  const Icon = BENTO_ICONS[idx % BENTO_ICONS.length];
-                  return (
+              <h1 className="text-3xl font-extrabold tracking-tight text-white sm:text-5xl">
+                Hey{" "}
+                <span className="bg-gradient-to-r from-[#FFD1B3] via-[#FC8019] to-[#FF5200] bg-clip-text text-transparent">
+                  {firstName}
+                </span>
+                , what are we eating?
+              </h1>
+
+              <div className="mt-7 flex w-full max-w-2xl flex-col gap-2.5 overflow-hidden [mask-image:linear-gradient(to_right,transparent,black_14%,black_86%,transparent)]">
+                <div className="marquee-track-row1 flex w-max gap-2.5">
+                  {[...MARQUEE_ROW_1, ...MARQUEE_ROW_1].map((prompt, idx) => (
                     <button
-                      key={chip}
+                      key={`r1-${idx}-${prompt}`}
                       type="button"
-                      onClick={() => onSend(chip)}
-                      className="group glass-card-hover flex min-h-[96px] cursor-pointer flex-col justify-between rounded-2xl border border-white/[0.08] bg-white/[0.04] p-3.5 text-left backdrop-blur-xl sm:min-h-[108px] sm:p-4"
+                      onClick={() => onSend(prompt)}
+                      className="shrink-0 cursor-pointer whitespace-nowrap rounded-full border border-white/[0.07] bg-white/[0.06] px-4 py-2 text-sm text-white/80 transition hover:border-[#FC8019]/40 hover:bg-white/[0.11] hover:text-white"
                     >
-                      <span className="text-[13px] font-medium leading-snug text-[var(--text-primary)] group-hover:text-white sm:text-sm">
-                        {chip}
-                      </span>
-                      <span className="mt-3 inline-flex h-8 w-8 items-center justify-center rounded-full border border-white/[0.08] bg-[#06070A]/90 text-[#FC8019] transition group-hover:border-[#FC8019]/40 group-hover:text-[#FFB088]">
-                        <Icon className="h-4 w-4" />
-                      </span>
+                      {prompt}
                     </button>
-                  );
-                })}
+                  ))}
+                </div>
+                <div className="marquee-track-row2 flex w-max gap-2.5">
+                  {[...MARQUEE_ROW_2, ...MARQUEE_ROW_2].map((prompt, idx) => (
+                    <button
+                      key={`r2-${idx}-${prompt}`}
+                      type="button"
+                      onClick={() => onSend(prompt)}
+                      className="shrink-0 cursor-pointer whitespace-nowrap rounded-full border border-white/[0.07] bg-white/[0.06] px-4 py-2 text-sm text-white/80 transition hover:border-[#FC8019]/40 hover:bg-white/[0.11] hover:text-white"
+                    >
+                      {prompt}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
           ) : (
