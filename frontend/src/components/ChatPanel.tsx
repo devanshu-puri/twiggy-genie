@@ -4,12 +4,12 @@ import {
   ChevronDown,
   Mic,
   MicOff,
-  Sparkles,
   Square,
   Volume2,
   X,
   Zap,
 } from "lucide-react";
+import { getLanguageOption, type LanguageCode } from "../lib/i18n";
 import {
   synthesizeSpeech,
   type SearchResultCard,
@@ -134,6 +134,7 @@ function stripForSpeech(text: string): string {
 interface Props {
   authToken?: string;
   userName?: string;
+  language?: LanguageCode;
   messages: ChatBubble[];
   streaming: boolean;
   loadingStage: string;
@@ -151,13 +152,6 @@ interface Props {
   contextChips?: string[];
   mobileMiniCartBar?: ReactNode;
 }
-
-const QUICK_CHIPS = [
-  "What to order at Royal Darbar 61",
-  "Kadhai chicken under ₹400 nearby",
-  "Healthy lunch under ₹350",
-  "Something nice",
-];
 
 const CONTEXT_FOLLOW_UP_CHIPS = [
   "What's the best dishes to try?",
@@ -323,6 +317,7 @@ function HeroDotMatrixIcon() {
 export default function ChatPanel({
   authToken,
   userName,
+  language = "en",
   messages,
   streaming,
   loadingStage,
@@ -337,15 +332,13 @@ export default function ChatPanel({
   onSend,
   onConfirm,
   onCancelPreview,
-  contextChips,
   mobileMiniCartBar,
 }: Props) {
   const firstName = (userName ?? "there").trim().split(/\s+/)[0] || "there";
+  const langOpt = getLanguageOption(language);
   const [draft, setDraft] = useState("");
-  const [showSuggestMenu, setShowSuggestMenu] = useState(false);
   const [listening, setListening] = useState(false);
   const [speakingId, setSpeakingId] = useState<string | null>(null);
-  const [voiceLang, setVoiceLang] = useState<"en-IN" | "hi-IN">("en-IN");
   const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const audioUrlRef = useRef<string | null>(null);
@@ -384,7 +377,7 @@ export default function ChatPanel({
     const Ctor = getSpeechRecognitionCtor();
     if (!Ctor) return;
     const rec = new Ctor();
-    rec.lang = voiceLang;
+    rec.lang = langOpt.speechLang;
     rec.interimResults = false;
     rec.maxAlternatives = 1;
     rec.onresult = (event) => {
@@ -431,14 +424,12 @@ export default function ChatPanel({
       return;
     }
     const utterance = new SpeechSynthesisUtterance(stripForSpeech(text));
-    utterance.lang = voiceLang;
+    utterance.lang = langOpt.speechLang;
     utterance.onend = () => setSpeakingId((prev) => (prev === messageId ? null : prev));
     utterance.onerror = () => setSpeakingId((prev) => (prev === messageId ? null : prev));
     setSpeakingId(messageId);
     window.speechSynthesis.speak(utterance);
   };
-
-  const chipList = contextChips && contextChips.length > 0 ? contextChips : QUICK_CHIPS;
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -460,11 +451,11 @@ export default function ChatPanel({
               </div>
 
               <h1 className="text-3xl font-extrabold tracking-tight text-white sm:text-5xl">
-                Hey{" "}
+                {langOpt.greetingBefore}{" "}
                 <span className="bg-gradient-to-r from-[#FFD1B3] via-[#FC8019] to-[#FF5200] bg-clip-text text-transparent">
                   {firstName}
                 </span>
-                , what are we eating?
+                {langOpt.greetingAfter}
               </h1>
 
               <div className="mt-7 flex w-full max-w-2xl flex-col gap-2.5 overflow-hidden [mask-image:linear-gradient(to_right,transparent,black_14%,black_86%,transparent)]">
@@ -642,76 +633,35 @@ export default function ChatPanel({
 
         {mobileMiniCartBar}
 
-        {showSuggestMenu ? (
-          <div className="mb-2.5 flex flex-wrap gap-1.5">
-            {chipList.map((chip) => (
-              <button
-                key={chip}
-                type="button"
-                disabled={streaming}
-                onClick={() => {
-                  setShowSuggestMenu(false);
-                  onSend(chip);
-                }}
-                className="cursor-pointer rounded-full border border-white/[0.08] bg-[#090A0E]/90 px-3 py-1 text-[11px] text-[var(--text-primary)] transition hover:border-[#FC8019]/50 hover:text-white disabled:opacity-50"
-              >
-                {chip}
-              </button>
-            ))}
-          </div>
-        ) : null}
-
         <form
           onSubmit={handleSubmit}
-          className="flex items-center gap-2 rounded-full border border-white/[0.10] bg-[#090A0E]/85 px-2.5 py-2 shadow-2xl shadow-black/70 backdrop-blur-2xl transition focus-within:border-[#FC8019]/45"
+          className="flex items-center gap-2 rounded-full border border-white/[0.10] bg-[#090A0E]/85 py-2 pl-5 pr-2 shadow-2xl shadow-black/70 backdrop-blur-2xl transition focus-within:border-[#FC8019]/45"
         >
-          {speechSupported ? (
-            <>
-              <button
-                type="button"
-                onClick={toggleVoice}
-                className={`cursor-pointer rounded-full p-2 transition ${
-                  listening
-                    ? "animate-pulse bg-[#FC8019]/20 text-[#FC8019] ring-1 ring-[#FC8019]/40"
-                    : "text-[#9ca3af] hover:bg-white/5 hover:text-white"
-                }`}
-                aria-label={listening ? "Stop voice input" : "Start voice input"}
-                title={listening ? "Stop listening" : `Voice input (${voiceLang})`}
-              >
-                {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
-              </button>
-              <button
-                type="button"
-                onClick={() => setVoiceLang((l) => (l === "en-IN" ? "hi-IN" : "en-IN"))}
-                className="cursor-pointer rounded-full border border-white/[0.08] bg-white/[0.04] px-2 py-1 text-[10px] font-medium text-[#9ca3af] transition hover:border-[#FC8019]/40 hover:text-white"
-                title="Toggle voice language"
-              >
-                {voiceLang === "en-IN" ? "EN" : "HI"}
-              </button>
-            </>
-          ) : null}
-
-          <button
-            type="button"
-            onClick={() => setShowSuggestMenu((open) => !open)}
-            className={`cursor-pointer rounded-full p-2 transition ${
-              showSuggestMenu
-                ? "bg-white/10 text-[#FC8019]"
-                : "text-[#9ca3af] hover:bg-white/5 hover:text-white"
-            }`}
-            aria-label="Toggle smart suggestions"
-            title="Quick Hinglish & weather suggestions"
-          >
-            <Sparkles className="h-4 w-4" />
-          </button>
-
           <input
             type="text"
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
-            placeholder="Ask in English or Hinglish..."
-            className="min-w-0 flex-1 bg-transparent px-1.5 py-1.5 text-sm text-[var(--text-primary)] placeholder:text-[#6b7280] focus:outline-none"
+            placeholder={langOpt.placeholder}
+            className="min-w-0 flex-1 bg-transparent py-1.5 text-sm text-[var(--text-primary)] placeholder:text-[#6b7280] focus:outline-none"
           />
+
+          {speechSupported ? (
+            <button
+              type="button"
+              onClick={toggleVoice}
+              className={`inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full transition ${
+                listening
+                  ? "animate-pulse bg-[#FC8019]/20 text-[#FC8019] ring-1 ring-[#FC8019]/40"
+                  : "text-[#9ca3af] hover:bg-white/[0.06] hover:text-white"
+              }`}
+              aria-label={listening ? "Stop voice input" : "Start voice input"}
+              title={
+                listening ? "Stop listening" : `Voice input (${langOpt.label})`
+              }
+            >
+              {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+            </button>
+          ) : null}
 
           <LiquidGlassButton
             type="submit"

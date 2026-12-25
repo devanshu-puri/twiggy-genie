@@ -21,6 +21,12 @@ import {
   type ToolTraceEntry,
   type TrustReceiptPayload,
 } from "../lib/api";
+import {
+  loadStoredLanguage,
+  saveStoredLanguage,
+  shortMealLabel,
+  type LanguageCode,
+} from "../lib/i18n";
 import type { AgentPillState } from "../components/AgentStatusPill";
 import AppHeader from "../components/AppHeader";
 import CartDrawer from "../components/CartDrawer";
@@ -65,7 +71,21 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
   const [pendingHighValueStep, setPendingHighValueStep] = useState(0);
   const [showProfile, setShowProfile] = useState(false);
   const [contextInfo, setContextInfo] = useState<ContextSuggestions | null>(null);
+  const [language, setLanguage] = useState<LanguageCode>(() => loadStoredLanguage());
   const orderStreamAbort = useRef<AbortController | null>(null);
+
+  const handleLanguageChange = useCallback((next: LanguageCode) => {
+    setLanguage(next);
+    saveStoredLanguage(next);
+  }, []);
+
+  const handleQuickProfileChange = useCallback(
+    async (updates: Partial<{ city: string; diet: DietType }>) => {
+      const updatedUser = await updateProfile(auth.token, updates);
+      onAuthChange({ ...auth, user: updatedUser });
+    },
+    [auth, onAuthChange],
+  );
 
   const refreshCartAndOrders = useCallback(async () => {
     try {
@@ -407,6 +427,9 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
         onNavigate={onNavigate}
         profile={profile}
         contextInfo={contextInfo}
+        language={language}
+        onLanguageChange={handleLanguageChange}
+        onQuickProfileChange={handleQuickProfileChange}
         cartCount={cartItemCount}
         wiretapActive={traces.length > 0 || securityEvents.length > 0}
         onOpenProfile={() => setShowProfile(true)}
@@ -417,17 +440,23 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
 
       {/* Mobile-only slim 1-line weather & diet context pill */}
       <div className="flex shrink-0 items-center justify-center px-4 pb-2 lg:hidden">
-        <span className="inline-flex max-w-full items-center gap-1.5 truncate rounded-full border border-white/[0.08] bg-white/[0.04] px-3 py-1 text-[11px] text-white/75 backdrop-blur-xl">
+        <button
+          type="button"
+          onClick={() => setShowProfile(true)}
+          className="inline-flex max-w-full cursor-pointer items-center gap-1.5 truncate rounded-full border border-white/[0.08] bg-white/[0.04] px-3 py-1 text-[11px] text-white/75 backdrop-blur-xl transition hover:border-[#FC8019]/40"
+        >
           <CloudSun className="h-3 w-3 shrink-0 text-[#FC8019]" />
           <span className="truncate">
             {profile.city} · {profile.diet}
             {contextInfo?.weather?.temperature_c !== null &&
             contextInfo?.weather?.temperature_c !== undefined
-              ? ` · ${contextInfo.weather.temperature_c.toFixed(1)}°C`
+              ? ` · ${contextInfo.weather.temperature_c.toFixed(0)}°C`
               : ""}
-            {contextInfo?.meal.label ? ` · ${contextInfo.meal.label}` : ""}
+            {contextInfo?.meal.slot
+              ? ` · ${shortMealLabel(contextInfo.meal.slot, contextInfo.meal.label)}`
+              : ""}
           </span>
-        </span>
+        </button>
       </div>
 
       {/* Desktop Main Grid (flex-1 min-h-0 locked cleanly to viewport) */}
@@ -436,6 +465,7 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
           <ChatPanel
             authToken={auth.token}
             userName={auth.user.name}
+            language={language}
             messages={messages}
             streaming={streaming}
             loadingStage={loadingStage}
