@@ -511,7 +511,7 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
           onClick={() => setMobileSheet(null)}
         >
           <div
-            className="glass-panel flex max-h-[82dvh] flex-col overflow-hidden rounded-t-3xl border-b-0 bg-[#0B0C10]/95 shadow-2xl"
+            className="flex max-h-[82dvh] flex-col overflow-hidden rounded-t-3xl border-t border-white/[0.10] bg-[#0B0C10]/95 shadow-2xl backdrop-blur-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex shrink-0 items-center justify-between border-b border-white/[0.08] px-5 py-3">

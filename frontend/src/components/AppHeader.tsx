@@ -165,7 +165,7 @@ export default function AppHeader({
           ) : null}
 
           {prefsOpen && profile ? (
-            <div className="glass-panel absolute left-0 top-12 z-50 w-72 space-y-3.5 rounded-2xl border border-white/[0.10] bg-[#0B0C10]/95 p-4 shadow-2xl shadow-black/80">
+            <div className="absolute left-0 top-12 z-50 w-80 space-y-3.5 rounded-2xl border border-white/[0.12] bg-[#0B0C10]/95 p-4 shadow-2xl shadow-black/90 backdrop-blur-2xl">
               {/* Location (City) */}
               <div>
                 <p className="mb-1.5 flex items-center gap-1.5 text-[11px] font-medium text-[var(--text-muted)]">
@@ -197,7 +197,7 @@ export default function AppHeader({
               {/* Diet type */}
               <div>
                 <p className="mb-1.5 text-[11px] font-medium text-[var(--text-muted)]">Diet</p>
-                <div className="grid grid-cols-4 gap-1.5">
+                <div className="flex flex-wrap gap-1.5">
                   {DIETS.map((d) => {
                     const active = profile.diet === d;
                     return (
@@ -206,13 +206,13 @@ export default function AppHeader({
                         type="button"
                         disabled={updatingPref}
                         onClick={() => void applyQuickProfile({ diet: d })}
-                        className={`inline-flex cursor-pointer items-center justify-center gap-1 rounded-lg border px-1.5 py-1 text-[11px] font-medium transition disabled:opacity-50 ${
+                        className={`inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border px-2 py-1 text-[11px] font-medium transition disabled:opacity-50 ${
                           active
                             ? "border-[#FC8019]/50 bg-[#FC8019]/15 text-white"
                             : "border-white/[0.08] bg-white/[0.03] text-white/70 hover:bg-white/[0.08] hover:text-white"
                         }`}
                       >
-                        <span className={`h-1.5 w-1.5 rounded-full ${DIET_DOT[d]}`} />
+                        <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${DIET_DOT[d]}`} />
                         {DIET_LABEL[d]}
                       </button>
                     );
@@ -386,7 +386,7 @@ export default function AppHeader({
           onClick={() => setDrawerOpen(false)}
         >
           <div
-            className="glass-panel flex h-full w-72 flex-col justify-between bg-[#0B0C10]/95 p-5"
+            className="flex h-full w-72 flex-col justify-between border-l border-white/[0.10] bg-[#0B0C10]/95 p-5 shadow-2xl backdrop-blur-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="space-y-5 overflow-y-auto">
