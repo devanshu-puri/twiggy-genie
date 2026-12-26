@@ -7,6 +7,7 @@ import {
   clearStoredAuth,
   fetchHealth,
   loadStoredAuth,
+  loginAsGuest,
   loginUser,
   saveStoredAuth,
   signupUser,
@@ -15,6 +16,8 @@ import {
   type StoredAuth,
 } from "./lib/api";
 import BreakItLab from "./pages/BreakItLab";
+import BrowsePage from "./pages/BrowsePage";
+import ConnectAiPage from "./pages/ConnectAiPage";
 import EvalsDashboard from "./pages/EvalsDashboard";
 import GenieWorkspace from "./pages/GenieWorkspace";
 import GroupOrderPage from "./pages/GroupOrderPage";
@@ -110,9 +113,40 @@ export default function App() {
     }
   };
 
+  const handleGuestLogin = async () => {
+    setSubmitting(true);
+    setError(null);
+    try {
+      const resp = await loginAsGuest();
+      handleAuthChange({
+        token: resp.access_token,
+        mcpToken: resp.mcp_token,
+        user: resp.user,
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not start guest session.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const content =
     pathname === "/break-it" ? (
       <BreakItLab onNavigate={navigate} />
+    ) : pathname === "/browse" ? (
+      <BrowsePage
+        auth={auth}
+        onGuestLogin={handleGuestLogin}
+        onSignOut={handleSignOut}
+        onNavigate={navigate}
+      />
+    ) : pathname === "/connect" ? (
+      <ConnectAiPage
+        auth={auth}
+        onGuestLogin={handleGuestLogin}
+        onSignOut={handleSignOut}
+        onNavigate={navigate}
+      />
     ) : pathname === "/evals" ? (
       <EvalsDashboard onNavigate={navigate} />
     ) : pathname === "/group" || pathname.startsWith("/group/") ? (
@@ -176,6 +210,13 @@ export default function App() {
           </div>
           <button
             type="button"
+            onClick={() => navigate("/connect")}
+            className="cursor-pointer rounded-full border border-emerald-400/35 bg-emerald-500/12 px-3 py-1.5 text-xs font-medium text-emerald-200 hover:bg-emerald-500/20"
+          >
+            Connect AI
+          </button>
+          <button
+            type="button"
             onClick={() => navigate("/break-it")}
             className="cursor-pointer rounded-full border border-[#FC8019]/35 bg-[#FC8019]/12 px-3 py-1.5 text-xs font-medium text-[#FFB088] hover:bg-[#FC8019]/22"
           >
@@ -192,6 +233,22 @@ export default function App() {
       </section>
 
       <section className="glass-panel w-full max-w-md rounded-2xl p-6 shadow-2xl">
+        <button
+          type="button"
+          disabled={submitting}
+          onClick={() => void handleGuestLogin()}
+          className="mb-4 flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-[#FC8019]/45 bg-[#FC8019]/12 py-2.5 text-sm font-semibold text-[#FFD1B3] transition hover:border-[#FC8019]/75 hover:bg-[#FC8019]/20 disabled:opacity-50"
+        >
+          <ShieldCheck className="h-4 w-4 text-[#FC8019]" />
+          {submitting ? "Starting guest session..." : "Try as Guest (No Sign-Up)"}
+        </button>
+
+        <div className="mb-4 flex items-center gap-3 text-[11px] text-[var(--text-muted)]">
+          <span className="h-px flex-1 bg-white/10" />
+          <span>or use your account</span>
+          <span className="h-px flex-1 bg-white/10" />
+        </div>
+
         <div className="mb-5 grid grid-cols-2 rounded-xl border border-white/10 bg-black/25 p-1 text-xs font-medium">
           <button
             type="button"

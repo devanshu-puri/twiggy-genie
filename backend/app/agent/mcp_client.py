@@ -78,6 +78,25 @@ class TwiggyMCPClient:
             timeout=httpx.Timeout(self._timeout_seconds),
         )
 
+    async def list_all_tools(self) -> list[MCPToolSpec]:
+        """List all tools registered on /mcp (for live connection probes; never bound to LLM)."""
+        async with (
+            self._http_client() as http_client,
+            streamable_http_client(self._mcp_url, http_client=http_client) as (read, write, _),
+            ClientSession(read, write) as session,
+        ):
+            await session.initialize()
+            listed = await session.list_tools()
+
+        return [
+            MCPToolSpec(
+                name=tool.name,
+                description=tool.description or "",
+                input_schema=dict(tool.inputSchema or {"type": "object", "properties": {}}),
+            )
+            for tool in listed.tools
+        ]
+
     async def list_llm_tools(self) -> list[MCPToolSpec]:
         """List tools from /mcp and strictly exclude ``place_order`` before binding to the LLM."""
         async with (

@@ -269,6 +269,131 @@ export function loginUser(payload: { email: string; password: string }): Promise
   });
 }
 
+export function loginAsGuest(): Promise<AuthResponse> {
+  return apiJson<AuthResponse>("/api/auth/guest", { method: "POST" });
+}
+
+export function issueEvalToken(payload: {
+  diet: DietType;
+  allergens: string[];
+  city: string;
+  budget: number;
+}): Promise<{ token: string }> {
+  return apiJson<{ token: string }>("/api/eval/token", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export interface BrowseDish {
+  dish_id: string;
+  restaurant_id: string;
+  name: string;
+  veg_type: "veg" | "egg" | "nonveg";
+  jain_friendly: boolean;
+  spice_level: number;
+  allergens: string[];
+  price: number;
+  prep_minutes: number;
+  rating: number;
+  eta_minutes: number | null;
+}
+
+export interface BrowseRestaurant {
+  restaurant_id: string;
+  name: string;
+  city: string;
+  cuisine: string;
+  safe_summary: string;
+  injection_flagged: boolean;
+  rating: number;
+  open_hours: string;
+  is_open: boolean;
+  price_band: number;
+  distance_km: number;
+  min_eta_minutes: number | null;
+  matching_dishes: BrowseDish[];
+}
+
+export interface BrowseRestaurantDetail {
+  restaurant_id: string;
+  name: string;
+  city: string;
+  cuisine: string;
+  safe_summary: string;
+  injection_flagged: boolean;
+  rating: number;
+  open_hours: string;
+  is_open: boolean;
+  price_band: number;
+  distance_km: number;
+  dishes: BrowseDish[];
+  total_dishes: number;
+}
+
+export function fetchRestaurants(
+  token: string,
+  params: {
+    query?: string;
+    cuisine?: string;
+    max_price?: number;
+    max_eta_minutes?: number;
+    min_spice?: number;
+    max_spice?: number;
+    limit?: number;
+  } = {},
+): Promise<BrowseRestaurant[]> {
+  const qs = new URLSearchParams();
+  if (params.query?.trim()) qs.set("query", params.query.trim());
+  if (params.cuisine?.trim()) qs.set("cuisine", params.cuisine.trim());
+  if (params.max_price !== undefined) qs.set("max_price", String(params.max_price));
+  if (params.max_eta_minutes !== undefined)
+    qs.set("max_eta_minutes", String(params.max_eta_minutes));
+  if (params.min_spice !== undefined) qs.set("min_spice", String(params.min_spice));
+  if (params.max_spice !== undefined) qs.set("max_spice", String(params.max_spice));
+  qs.set("limit", String(params.limit ?? 20));
+  return apiJson<BrowseRestaurant[]>(`/api/restaurants?${qs.toString()}`, { method: "GET" }, token);
+}
+
+export function fetchRestaurantMenu(
+  token: string,
+  restaurantId: string,
+): Promise<BrowseRestaurantDetail> {
+  return apiJson<BrowseRestaurantDetail>(
+    `/api/restaurants/${encodeURIComponent(restaurantId)}`,
+    { method: "GET" },
+    token,
+  );
+}
+
+export interface McpActivityItem {
+  timestamp: string;
+  session_title: string;
+  caller: string;
+  tool: string;
+  status: string;
+  error_code: string | null;
+  latency_ms: number;
+  summary: string | null;
+}
+
+export function fetchMcpActivity(token: string, limit = 25): Promise<McpActivityItem[]> {
+  return apiJson<McpActivityItem[]>(`/api/mcp/activity?limit=${limit}`, { method: "GET" }, token);
+}
+
+export interface McpProbeResult {
+  ok: boolean;
+  url: string;
+  latency_ms: number;
+  tool_count: number;
+  tools: string[];
+  error?: string;
+}
+
+export function probeMcpConnection(token: string): Promise<McpProbeResult> {
+  return apiJson<McpProbeResult>("/api/mcp/probe", { method: "POST" }, token);
+}
+
 export function updateProfile(
   token: string,
   payload: Partial<{

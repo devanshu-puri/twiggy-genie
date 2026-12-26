@@ -6,11 +6,13 @@ import {
   LogOut,
   MapPin,
   Menu,
+  Plug,
   ShieldAlert,
   ShieldCheck,
   ShoppingBag,
   SlidersHorizontal,
   Sparkles,
+  Store,
   Terminal,
   Users,
   X,
@@ -24,7 +26,7 @@ import {
 } from "../lib/api";
 import { shortMealLabel } from "../lib/i18n";
 
-export type AppRouteKey = "genie" | "break-it" | "group" | "evals";
+export type AppRouteKey = "genie" | "browse" | "connect" | "break-it" | "group" | "evals";
 
 interface Props {
   activeRoute: AppRouteKey;
@@ -43,6 +45,8 @@ interface Props {
 
 const NAV_ITEMS: Array<{ key: AppRouteKey; label: string; path: string; icon: typeof Sparkles }> = [
   { key: "genie", label: "Genie", path: "/", icon: Sparkles },
+  { key: "browse", label: "Browse", path: "/browse", icon: Store },
+  { key: "connect", label: "Connect AI", path: "/connect", icon: Plug },
   { key: "break-it", label: "Break-It", path: "/break-it", icon: ShieldAlert },
   { key: "group", label: "Group", path: "/group", icon: Users },
   { key: "evals", label: "Evals", path: "/evals", icon: BarChart3 },

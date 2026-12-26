@@ -134,9 +134,9 @@ Verified live against `https://twiggy-genie-production-0ea490c0.up.railway.app/m
 
 ## Automated Verification Summary
 
-- **Backend tests (`pytest backend\tests -v`):** **`104 passed in 113.47s`** (domain ETA/lifecycle, **Batch A M3/M5 hardening** in `test_batch_a_hardening.py`, **15 city-alias tests** in `test_city_aliases.py`, 18 policy matrix/hash unit tests, 9 red-team DB attack tests, full auth/seed/commerce/order-history/isolation integration, **15/15 direct `/mcp` hidden-grader simulator tests** in `test_hidden_mcp_grader.py`, real HTTP `/mcp` 8-tool client tests, LangGraph human-approval & Groq fallback tests, discovery UX, Jain search, city/profile catalog suggestions, chat persistence, zero-key voice fallback test, eval assertions, Phase 6 feature tests).
+- **Backend tests (`pytest backend\tests -v`):** **`105 passed in 119.81s`** (domain ETA/lifecycle, **Batch A M3/M5 hardening** in `test_batch_a_hardening.py`, **Batch B Guest/Probe/Activity** in `test_batch_b_endpoints.py`, **15 city-alias tests** in `test_city_aliases.py`, 18 policy matrix/hash unit tests, 9 red-team DB attack tests, full auth/seed/commerce/order-history/isolation integration, **15/15 direct `/mcp` hidden-grader simulator tests** in `test_hidden_mcp_grader.py`, real HTTP `/mcp` 8-tool client tests, LangGraph human-approval & Groq fallback tests, discovery UX, Jain search, city/profile catalog suggestions, chat persistence, zero-key voice fallback test, eval assertions, Phase 6 feature tests).
 - **Linter (`ruff check --config backend\pyproject.toml backend\app backend\tests`):** **`All checks passed!`**
-- **Frontend build (`npm --prefix frontend run build`):** **`tsc --noEmit && vite build` clean** (`dist/assets/index-CqwuMu6G.js`).
+- **Frontend build (`npm --prefix frontend run build`):** **`tsc --noEmit && vite build` clean** (`dist/assets/index-BHW7uJua.js`).
 - **Git secret audit (`git log -p --all`):** **`0` real secrets** (`AIza`, `gsk_`, `sk_`, Postgres creds all `0`).
 
 ---

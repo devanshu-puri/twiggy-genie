@@ -2,7 +2,7 @@
 
 > **Instructions for Antigravity:** Update statuses (`[ ] TODO` -> `[~] IN PROGRESS` -> `[x] DONE`) with file paths and test counts after EVERY completed task. Never lose track of a requirement or trap.
 
-**Last Updated:** 2026-12-26 19:44 IST (Batch A M3/M5 hardening complete — 104/104 pytest passing, ruff clean, `run_v2` `35/40 = 87.5%` / `35/37 = 94.6%` feasible)
+**Last Updated:** 2026-12-26 19:51 IST (Batch A + Batch B complete — 105/105 pytest, ruff clean, vite build clean, Guest Login + Browse + Connect AI live)
 **Current Phase:** Phase 7 docs/audit complete (remaining: commit, `.env` + Neon + Render/Vercel deploy, live `run_v1`/`run_v2`, Inspector screenshot)
 
 ---

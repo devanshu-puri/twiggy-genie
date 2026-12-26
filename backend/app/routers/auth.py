@@ -22,6 +22,8 @@ from app.schemas.auth import (
 from app.services.auth_service import (
     AuthError,
     authenticate_user,
+    create_access_token,
+    create_isolated_eval_user,
     create_mcp_token,
     list_user_tokens,
     resolve_user_by_bearer,
@@ -91,6 +93,23 @@ async def login(payload: LoginRequest, db: AsyncSession = Depends(get_db)) -> Au
     return AuthResponse(
         access_token=access_token,
         mcp_token=None,
+        user=_user_to_response(user),
+    )
+
+
+@router.post("/auth/guest", response_model=AuthResponse, status_code=status.HTTP_201_CREATED)
+async def guest_login(db: AsyncSession = Depends(get_db)) -> AuthResponse:
+    """Provision an isolated throwaway Bengaluru veg (no-peanut, INR 500) guest session."""
+    user, raw_mcp_token = await create_isolated_eval_user(
+        db,
+        diet="veg",
+        allergens=["peanut"],
+        city="Bengaluru",
+        budget=500,
+    )
+    return AuthResponse(
+        access_token=create_access_token(user.id),
+        mcp_token=raw_mcp_token,
         user=_user_to_response(user),
     )
 

@@ -6,6 +6,7 @@ import asyncio
 import json
 import logging
 import os
+import time
 from collections.abc import AsyncIterator
 from typing import Any, Literal
 
@@ -497,6 +498,79 @@ async def confirm_pending_order(
         "pending_high_value_step": result.pending_high_value_step,
         "order_placed": result.order_placed,
     }
+
+
+@router.get("/mcp/activity")
+async def read_mcp_activity(
+    limit: int = 25,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[dict[str, Any]]:
+    """Return recent MCP tool calls strictly scoped to the authenticated user."""
+    capped = max(1, min(limit, 50))
+    stmt = (
+        select(ChatMessage, ChatSession.title)
+        .join(ChatSession, ChatMessage.session_id == ChatSession.id)
+        .where(
+            ChatSession.user_id == current_user.id,
+            ChatMessage.tool_trace.is_not(None),
+        )
+        .order_by(ChatMessage.created_at.desc())
+        .limit(30)
+    )
+    rows = (await db.execute(stmt)).all()
+    activity: list[dict[str, Any]] = []
+    for msg, session_title in rows:
+        trace_list = msg.tool_trace or []
+        for entry in reversed(trace_list):
+            activity.append(
+                {
+                    "timestamp": msg.created_at.isoformat(),
+                    "session_title": session_title,
+                    "caller": entry.get("source") or "llm",
+                    "tool": entry.get("tool") or "unknown",
+                    "status": entry.get("status") or "ok",
+                    "error_code": entry.get("error_code"),
+                    "latency_ms": int(entry.get("latency_ms") or 0),
+                    "summary": entry.get("summary"),
+                }
+            )
+            if len(activity) >= capped:
+                return activity
+    return activity
+
+
+@router.post("/mcp/probe")
+async def probe_mcp_connection(
+    request: Request,
+    credentials: HTTPAuthorizationCredentials | None = Depends(_bearer_scheme),
+    _current_user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    """Run a live tools/list check against our own /mcp endpoint and return latency + tools."""
+    assert credentials is not None
+    mcp_url = _resolve_self_mcp_url(request)
+    mcp_client = TwiggyMCPClient(mcp_url=mcp_url, bearer_token=credentials.credentials)
+    started = time.perf_counter()
+    try:
+        tools = await mcp_client.list_all_tools()
+        latency_ms = int((time.perf_counter() - started) * 1000)
+        return {
+            "ok": True,
+            "url": mcp_url,
+            "latency_ms": latency_ms,
+            "tool_count": len(tools),
+            "tools": [t.name for t in tools],
+        }
+    except (OSError, TimeoutError, RuntimeError, ValueError, ExceptionGroup) as exc:
+        latency_ms = int((time.perf_counter() - started) * 1000)
+        return {
+            "ok": False,
+            "url": mcp_url,
+            "latency_ms": latency_ms,
+            "tool_count": 0,
+            "tools": [],
+            "error": type(exc).__name__,
+        }
 
 
 @router.get("/orders/{order_id}/stream")
