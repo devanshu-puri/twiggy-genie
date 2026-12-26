@@ -138,6 +138,7 @@ function AppInner() {
     ) : pathname === "/browse" ? (
       <BrowsePage
         auth={auth}
+        onAuthChange={handleAuthChange}
         onGuestLogin={handleGuestLogin}
         onSignOut={handleSignOut}
         onNavigate={navigate}

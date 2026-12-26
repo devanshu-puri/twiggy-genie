@@ -102,6 +102,7 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
   const [chatSessions, setChatSessions] = useState<ChatSessionSummary[]>([]);
   const orderStreamAbort = useRef<AbortController | null>(null);
   const chatStreamAbort = useRef<AbortController | null>(null);
+  const consumedPendingActionRef = useRef(false);
   const sessionStorageKey = `twiggy_active_session_${auth.user.id}`;
   const dismissedTrackerKey = "dismissedLiveOrderIds";
   const dismissedTrackerIdsRef = useRef<Set<string>>(new Set());
@@ -667,6 +668,28 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
       onSignOut,
     ],
   );
+
+  // Consume one-shot handoffs from /browse ("Preview Trust Receipt" / "Ask Genie about this kitchen").
+  useEffect(() => {
+    if (consumedPendingActionRef.current) return;
+    let raw: string | null = null;
+    try {
+      raw = sessionStorage.getItem("twiggy_pending_genie_action");
+    } catch {
+      return;
+    }
+    if (!raw) return;
+    consumedPendingActionRef.current = true;
+    try {
+      sessionStorage.removeItem("twiggy_pending_genie_action");
+      const parsed = JSON.parse(raw) as { text?: string; uiAction?: UIAction };
+      if (parsed?.text) {
+        void handleSend(parsed.text, parsed.uiAction);
+      }
+    } catch {
+      // Ignore malformed handoff payloads
+    }
+  }, [handleSend]);
 
   const handleResetChat = useCallback(() => {
     setMessages([]);
