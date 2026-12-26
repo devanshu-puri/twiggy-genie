@@ -75,6 +75,7 @@ class Settings(BaseSettings):
     jwt_secret: str = ""
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
     gemini_api_key: str = ""
+    google_api_key: str = ""
     groq_api_key: str = ""
     elevenlabs_api_key: str = ""
     elevenlabs_voice_id: str = "EXAVITQu4vr4xnSDxMaL"

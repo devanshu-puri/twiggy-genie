@@ -89,12 +89,39 @@ def test_describe_providers_reports_independent_quota_buckets() -> None:
     router = LLMRouter(gemini_api_key="test-gem", groq_api_key="test-groq")
     chain = router.describe_providers()
     assert chain == [
-        "gemini:gemini-2.5-flash",
-        "gemini-flash:gemini-2.0-flash",
-        "groq:openai/gpt-oss-120b",
-        "groq-fast:openai/gpt-oss-20b",
+        "gemini:gemini-3.5-flash-lite",
+        "gemini-3.5-flash:gemini-3.5-flash",
+        "gemini-2.5-flash:gemini-2.5-flash",
+        "groq:llama-3.3-70b-versatile",
         "groq-instant:llama-3.1-8b-instant",
     ]
+
+
+def test_router_reads_google_api_key_when_gemini_key_missing(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.setenv("GOOGLE_API_KEY", "  google-fallback-key  ")
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    from app import config as cfg_mod
+
+    monkeypatch.setattr(cfg_mod.get_settings(), "gemini_api_key", "")
+    monkeypatch.setattr(cfg_mod.get_settings(), "google_api_key", "")
+    monkeypatch.setattr(cfg_mod.get_settings(), "groq_api_key", "")
+
+    router = LLMRouter()
+    assert router.describe_providers() == [
+        "gemini:gemini-3.5-flash-lite",
+        "gemini-3.5-flash:gemini-3.5-flash",
+        "gemini-2.5-flash:gemini-2.5-flash",
+    ]
+
+
+def test_router_fails_over_on_404_and_400_without_stalling() -> None:
+    from app.agent.llm_router import is_fallback_worthy_error
+
+    assert is_fallback_worthy_error(RuntimeError("404 NOT_FOUND: model not found")) is True
+    assert is_fallback_worthy_error(RuntimeError("400 BadRequestError: invalid schema")) is True
+    assert is_fallback_worthy_error(RuntimeError("429 RateLimitError")) is True
+    assert is_fallback_worthy_error(TimeoutError("request timed out")) is True
 
 
 @pytest.mark.asyncio
