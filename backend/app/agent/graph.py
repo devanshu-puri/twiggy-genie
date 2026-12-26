@@ -88,6 +88,100 @@ def _is_actionable_order_intent(text: str) -> bool:
     return bool(_ACTIONABLE_BUDGET_RE.search(cleaned) or _ACTIONABLE_ORDER_RE.search(cleaned))
 
 
+_PREVIEW_CART_RE = re.compile(
+    r"^\s*(?:please\s+)?(?:preview(?:\s+my)?\s+(?:order|cart)|show(?:\s+the)?\s+trust\s+receipt|"
+    r"view(?:\s+my)?\s+cart|check(?:\s+my)?\s+cart|checkout|show\s+cart)\s*[?.!]*\s*$",
+    re.IGNORECASE,
+)
+_VIEW_CART_ONLY_RE = re.compile(r"\b(?:view|check|show)\s+(?:my\s+)?cart\b", re.IGNORECASE)
+_CUISINE_KEYWORDS: tuple[tuple[str, str], ...] = (
+    ("south indian", "South Indian"),
+    ("north indian", "North Indian"),
+    ("street food", "Street Food"),
+    ("chinese", "Chinese"),
+    ("healthy", "Healthy"),
+    ("seafood", "Seafood"),
+    ("biryani", "Biryani"),
+    ("dessert", "Desserts"),
+)
+_DISH_KEYWORDS: tuple[str, ...] = (
+    "paneer biryani",
+    "chicken biryani",
+    "butter chicken",
+    "kadhai chicken",
+    "kadai chicken",
+    "kadhai paneer",
+    "kadai paneer",
+    "masala dosa",
+    "idli",
+    "dosa",
+    "vada",
+    "paneer",
+    "chicken",
+    "biryani",
+    "prawn",
+    "fish",
+    "rasmalai",
+    "gulab jamun",
+    "brownie",
+    "dessert",
+    "kathi roll",
+    "fried rice",
+    "noodles",
+    "khichdi",
+    "samosa",
+    "bhel",
+    "puri",
+    "naan",
+    "paratha",
+)
+
+
+def parse_fallback_search_args(text: str) -> dict[str, Any]:
+    """Deterministically parse search filters when all LLM providers are rate-limited."""
+    lower = (text or "").lower()
+    args: dict[str, Any] = {"limit": 5}
+
+    # Price caps ("under ₹300", "300 ke andar", "below 250", "upto 400").
+    m_under = re.search(
+        r"(?:under|below|within|max|upto|up\s+to|less\s+than)\s*(?:₹|rs\.?|inr)?\s*(\d{2,5})",
+        lower,
+    )
+    m_andar = re.search(r"(?:₹|rs\.?|inr)?\s*(\d{2,5})\s*ke\s+andar", lower)
+    if m_under:
+        args["max_price"] = int(m_under.group(1))
+    elif m_andar:
+        args["max_price"] = int(m_andar.group(1))
+
+    # ETA ("in 30 min", "within 25 minutes").
+    m_eta = re.search(r"(?:in|within|under)\s+(\d{1,3})\s*(?:min|mins|minutes)\b", lower)
+    if m_eta:
+        args["max_eta_minutes"] = int(m_eta.group(1))
+
+    # Spice keywords (English + Hinglish).
+    if re.search(r"\b(?:spicy|teekha|tikha|hot|mirchi|masala)\b", lower):
+        args["min_spice"] = 3
+    elif re.search(r"\b(?:mild|less\s+spicy|not\s+spicy|low\s+spice|light)\b", lower):
+        args["max_spice"] = 2
+
+    if re.search(r"\bjain\b", lower):
+        args["jain_only"] = True
+
+    for needle, canonical in _CUISINE_KEYWORDS:
+        if needle in lower:
+            args["cuisine"] = canonical
+            break
+
+    for kw in _DISH_KEYWORDS:
+        if kw in lower and kw != "dessert" and kw != "biryani":
+            args["query"] = kw
+            break
+    if "query" not in args and "biryani" in lower and "cuisine" not in args:
+        args["query"] = "biryani"
+
+    return args
+
+
 @dataclass
 class AgentTurnResult:
     """Structured result persisted to ``chat_sessions``/``chat_messages`` and streamed via SSE."""
@@ -311,6 +405,86 @@ async def run_genie_turn(
                 "pending_high_value_step": 0,
             }
 
+        # Deterministic "preview order" / "view cart" (never hits LLM or throws rate-limit errors).
+        if not wants_confirm and not wants_reject and not action and _PREVIEW_CART_RE.match(user_message or ""):
+            if cart_is_empty:
+                reply = (
+                    "Your cart is empty right now — tell me what you're craving or add a dish "
+                    "from the Browse tab first."
+                )
+                await _emit(on_event, "token", {"text": reply})
+                return {"handled_by_gate": True, "assistant_text": reply}
+
+            if _VIEW_CART_ONLY_RE.search(user_message or ""):
+                await _emit(on_event, "token", {"text": f"Here is your current cart:\n\n{cart_summary}"})
+                return {
+                    "handled_by_gate": True,
+                    "assistant_text": f"Here is your current cart:\n\n{cart_summary}",
+                }
+
+            await _emit(on_event, "loading_stage", {"label": "Sealing your Trust Receipt"})
+            await _emit(
+                on_event,
+                "tool_call",
+                {"tool": "preview_order", "arguments": {}, "source": "human_approval_gate"},
+            )
+            prev_res = await mcp_client.call_llm_tool("preview_order", {})
+            prev_payload = prev_res.data
+            trace_entry = {
+                "tool": "preview_order",
+                "arguments": {},
+                "status": prev_payload.get("status", "ok"),
+                "error_code": prev_payload.get("error_code"),
+                "latency_ms": prev_res.latency_ms,
+                "source": "human_approval_gate",
+                "summary": prev_payload.get("confirmation_id") or prev_payload.get("message"),
+            }
+            await _emit(
+                on_event,
+                "tool_result",
+                {"tool": "preview_order", "latency_ms": prev_res.latency_ms, "result": prev_payload},
+            )
+            if prev_payload.get("status") == "ok":
+                new_cnf_id = prev_payload.get("confirmation_id")
+                new_hv_step = 1 if prev_payload.get("requires_high_value_reconfirm") else 0
+                receipt_obj = {
+                    "confirmation_id": new_cnf_id,
+                    "expires_at": prev_payload.get("expires_at"),
+                    "restaurant_id": prev_payload.get("restaurant_id"),
+                    "restaurant_name": prev_payload.get("restaurant_name"),
+                    "delivery_address": prev_payload.get("delivery_address"),
+                    "items": prev_payload.get("items") or [],
+                    "subtotal": prev_payload.get("subtotal", 0),
+                    "delivery_fee": prev_payload.get("delivery_fee", 0),
+                    "total": prev_payload.get("total", 0),
+                    "estimated_eta_minutes": prev_payload.get("estimated_eta_minutes", 0),
+                    "requires_high_value_reconfirm": bool(
+                        prev_payload.get("requires_high_value_reconfirm")
+                    ),
+                    "budget_warning": prev_payload.get("budget_warning"),
+                    "trust_receipt": prev_payload.get("trust_receipt"),
+                }
+                await _emit(on_event, "trust_receipt", receipt_obj)
+                reply = "Your Trust Receipt is ready below — review and confirm when ready."
+                if new_hv_step == 1:
+                    reply += " (Over ₹2,000, so two confirmations are required.)"
+                await _emit(on_event, "token", {"text": reply})
+                return {
+                    "handled_by_gate": True,
+                    "assistant_text": reply,
+                    "tool_trace": [*state["tool_trace"], trace_entry],
+                    "trust_receipt": receipt_obj,
+                    "pending_confirmation_id": new_cnf_id,
+                    "pending_high_value_step": new_hv_step,
+                }
+            reply = str(prev_payload.get("message") or "Could not preview your order right now.")
+            await _emit(on_event, "token", {"text": reply})
+            return {
+                "handled_by_gate": True,
+                "assistant_text": reply,
+                "tool_trace": [*state["tool_trace"], trace_entry],
+            }
+
         # Deterministic multi-turn refinement over active search results (never resets state!).
         if prior_cards and not wants_confirm and not wants_reject and user_message:
             criteria = parse_refinement_request(user_message)
@@ -344,13 +518,124 @@ async def run_genie_turn(
     async def llm_node(state: _GraphState) -> dict[str, Any]:
         try:
             result = await llm_router.ainvoke_with_tools(state["messages"], tool_specs)
-        except LLMUnavailableError as exc:
-            err_text = str(exc)
-            await _emit(on_event, "token", {"text": err_text})
+        except LLMUnavailableError:
+            # Never leak raw RateLimitError / provider errors to end users.
+            # Run a deterministic /mcp fallback so discovery & cart previews keep working!
+            if state["trust_receipt"] is not None:
+                clean_reply = (
+                    "Your Trust Receipt is ready below — review the verified details and "
+                    "confirm when ready."
+                )
+                await _emit(on_event, "token", {"text": clean_reply})
+                return {
+                    "messages": [*state["messages"], AIMessage(content=clean_reply)],
+                    "assistant_text": clean_reply,
+                    "iteration": MAX_TOOL_ITERATIONS,
+                    "provider": "deterministic-fallback",
+                    "used_fallback": True,
+                }
+
+            if state["search_results"] and any(
+                t.get("tool") == "search_restaurants" and t.get("status") == "ok"
+                for t in state["tool_trace"]
+            ):
+                count = len(state["search_results"])
+                top = state["search_results"][0]
+                clean_reply = (
+                    f"I found {count} safe option{'s' if count == 1 else ''} matching your "
+                    f"profile — starting with **{top.get('dish_name')}** at "
+                    f"**{top.get('restaurant_name')}** (₹{top.get('price')}). "
+                    "Swipe the cards below to compare or add to cart."
+                )
+                await _emit(on_event, "token", {"text": clean_reply})
+                return {
+                    "messages": [*state["messages"], AIMessage(content=clean_reply)],
+                    "assistant_text": clean_reply,
+                    "iteration": MAX_TOOL_ITERATIONS,
+                    "provider": "deterministic-fallback",
+                    "used_fallback": True,
+                }
+
+            fb_args = parse_fallback_search_args(user_message)
+            await _emit(on_event, "loading_stage", {"label": "Lining up the best spots"})
+            await _emit(
+                on_event,
+                "tool_call",
+                {"tool": "search_restaurants", "arguments": fb_args, "source": "fallback"},
+            )
+            fb_res = await mcp_client.call_llm_tool("search_restaurants", fb_args)
+            fb_payload = fb_res.data
+            fb_trace = [
+                *state["tool_trace"],
+                {
+                    "tool": "search_restaurants",
+                    "arguments": fb_args,
+                    "status": fb_payload.get("status", "ok"),
+                    "error_code": fb_payload.get("error_code"),
+                    "latency_ms": fb_res.latency_ms,
+                    "source": "fallback",
+                    "summary": fb_payload.get("message")
+                    or (f"{fb_payload.get('count')} results" if "count" in fb_payload else None),
+                },
+            ]
+            await _emit(
+                on_event,
+                "tool_result",
+                {"tool": "search_restaurants", "latency_ms": fb_res.latency_ms, "result": fb_payload},
+            )
+            fb_security = list(state["security_events"])
+            for sec_ev in fb_payload.get("security_events") or []:
+                fb_security.append(sec_ev)
+                await _emit(on_event, "security_intercept", sec_ev)
+
+            cards = flatten_search_results(fb_payload.get("restaurants") or [])
+            if cards:
+                await _emit(on_event, "search_results", {"cards": cards})
+                top = cards[0]
+                parts: list[str] = []
+                if "max_price" in fb_args:
+                    parts.append(f"under ₹{fb_args['max_price']}")
+                if "min_spice" in fb_args:
+                    parts.append("spicy")
+                if "max_spice" in fb_args:
+                    parts.append("mild")
+                if "max_eta_minutes" in fb_args:
+                    parts.append(f"within {fb_args['max_eta_minutes']} min")
+                desc = " · ".join(parts) if parts else "matching your profile"
+                clean_reply = (
+                    f"Found **{len(cards)}** safe open option{'s' if len(cards) == 1 else ''} "
+                    f"({desc}) — starting with **{top['dish_name']}** at "
+                    f"**{top['restaurant_name']}** (₹{top['price']}, spice {top['spice_level']}/5, "
+                    f"~{top['eta_minutes']} min). Swipe below to compare or add to cart."
+                )
+            else:
+                alts = fb_payload.get("safe_alternatives") or []
+                if alts:
+                    alt_text = ", ".join(
+                        f"**{a['name']}** at {a['restaurant_name']} (₹{a['price']})"
+                        for a in alts[:3]
+                    )
+                    clean_reply = (
+                        f"{fb_payload.get('message') or 'No exact safe matches right now.'} "
+                        f"Closest safe alternatives: {alt_text}."
+                    )
+                else:
+                    clean_reply = (
+                        "I couldn't find any open safe dishes matching those exact filters right "
+                        "now — try widening your price range or spice level, or browse live "
+                        "menus in the **Browse** tab."
+                    )
+
+            await _emit(on_event, "token", {"text": clean_reply})
             return {
-                "messages": [*state["messages"], AIMessage(content=err_text)],
-                "assistant_text": err_text,
+                "messages": [*state["messages"], AIMessage(content=clean_reply)],
+                "assistant_text": clean_reply,
+                "tool_trace": fb_trace,
+                "security_events": fb_security,
+                "search_results": cards,
                 "iteration": MAX_TOOL_ITERATIONS,
+                "provider": "deterministic-fallback",
+                "used_fallback": True,
             }
 
         ai_msg = result.message

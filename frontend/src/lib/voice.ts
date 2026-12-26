@@ -5,7 +5,7 @@ interface BrowserSpeechRecognitionLike {
   interimResults: boolean;
   maxAlternatives: number;
   onresult: ((ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
-  onerror: (() => void) | null;
+  onerror: ((ev: { error?: string }) => void) | null;
   onend: (() => void) | null;
   start: () => void;
   stop: () => void;
@@ -111,26 +111,65 @@ export function pickBestVoice(
   return anyEn ?? voices[0];
 }
 
+export function describeSpeechError(code: string): string {
+  switch (code) {
+    case "not-allowed":
+    case "service-not-allowed":
+      return "Microphone permission blocked — allow mic access in your browser address bar.";
+    case "no-speech":
+      return "No speech detected — tap the mic and speak clearly near your microphone.";
+    case "network":
+      return "Voice service unreachable (common in some Incognito windows) — type your message instead.";
+    case "audio-capture":
+      return "No microphone found — check your audio input device.";
+    default:
+      return "Voice input couldn't start — please type your message or try again.";
+  }
+}
+
 export function stopSpeech(): void {
   if (isSpeechSynthesisSupported()) {
     window.speechSynthesis.cancel();
   }
 }
 
-export function speakText(
+function getVoicesReady(timeoutMs = 700): Promise<SpeechSynthesisVoice[]> {
+  return new Promise((resolve) => {
+    const initial = window.speechSynthesis.getVoices();
+    if (initial.length > 0) {
+      resolve(initial);
+      return;
+    }
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      window.speechSynthesis.removeEventListener("voiceschanged", finish);
+      resolve(window.speechSynthesis.getVoices());
+    };
+    window.speechSynthesis.addEventListener("voiceschanged", finish);
+    window.setTimeout(finish, timeoutMs);
+  });
+}
+
+export async function speakText(
   rawText: string,
   options?: {
     preferredLang?: string;
     onEnd?: () => void;
-    onError?: () => void;
+    onError?: (reason?: string) => void;
   },
-): boolean {
+): Promise<boolean> {
   if (!isSpeechSynthesisSupported()) return false;
   const cleaned = sanitizeTextForSpeech(rawText);
   if (!cleaned) return false;
 
-  // Always cancel prior utterances so overlapping replies never clash.
-  window.speechSynthesis.cancel();
+  const synth = window.speechSynthesis;
+  // Cancel any prior utterance and resume if Chrome paused the speech queue.
+  synth.cancel();
+  if (synth.paused) {
+    synth.resume();
+  }
 
   const targetLang = detectSpeechLang(cleaned, options?.preferredLang ?? "en-IN");
   const utterance = new SpeechSynthesisUtterance(cleaned);
@@ -138,14 +177,22 @@ export function speakText(
   utterance.rate = 0.98;
   utterance.pitch = 1.0;
 
-  const voices = window.speechSynthesis.getVoices();
+  const voices = await getVoicesReady();
   const chosen = pickBestVoice(voices, targetLang);
   if (chosen) {
     utterance.voice = chosen;
   }
 
   utterance.onend = () => options?.onEnd?.();
-  utterance.onerror = () => options?.onError?.();
-  window.speechSynthesis.speak(utterance);
-  return true;
+  utterance.onerror = (ev) => options?.onError?.(ev.error);
+  try {
+    if (synth.paused) {
+      synth.resume();
+    }
+    synth.speak(utterance);
+    return true;
+  } catch {
+    options?.onError?.("synthesis-failed");
+    return false;
+  }
 }

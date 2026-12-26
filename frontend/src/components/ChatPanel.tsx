@@ -21,6 +21,7 @@ import {
   type TrustReceiptPayload,
 } from "../lib/api";
 import {
+  describeSpeechError,
   getSpeechRecognitionCtor,
   isSpeechRecognitionSupported,
   isSpeechSynthesisSupported,
@@ -49,7 +50,7 @@ interface BrowserSpeechRecognition {
   interimResults: boolean;
   maxAlternatives: number;
   onresult: ((ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
-  onerror: (() => void) | null;
+  onerror: ((ev: { error?: string }) => void) | null;
   onend: (() => void) | null;
   start: () => void;
   stop: () => void;
@@ -355,6 +356,7 @@ export default function ChatPanel({
     setHistoryOpen(true);
   };
   const [speakingId, setSpeakingId] = useState<string | null>(null);
+  const [voiceHint, setVoiceHint] = useState<string | null>(null);
   const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const speechSupported = isSpeechRecognitionSupported();
@@ -378,38 +380,61 @@ export default function ChatPanel({
       return;
     }
     const Ctor = getSpeechRecognitionCtor();
-    if (!Ctor) return;
+    if (!Ctor) {
+      setVoiceHint("Voice input requires Chrome or Edge — you can type your request below.");
+      return;
+    }
+    setVoiceHint(null);
     const rec = new Ctor();
     rec.lang = langOpt.speechLang || "en-IN";
     rec.interimResults = false;
     rec.maxAlternatives = 1;
     rec.onresult = (event) => {
       const transcript = event.results?.[0]?.[0]?.transcript ?? "";
-      if (transcript) setDraft((prev) => (prev ? `${prev} ${transcript}` : transcript));
+      if (transcript) {
+        setDraft((prev) => (prev ? `${prev} ${transcript}` : transcript));
+        setVoiceHint(null);
+      }
     };
-    rec.onerror = () => setListening(false);
+    rec.onerror = (ev) => {
+      setListening(false);
+      setVoiceHint(describeSpeechError(ev?.error || ""));
+    };
     rec.onend = () => setListening(false);
     recognitionRef.current = rec;
-    setListening(true);
-    rec.start();
+    try {
+      setListening(true);
+      rec.start();
+    } catch {
+      setListening(false);
+      setVoiceHint("Could not start microphone — check browser permissions.");
+    }
   };
 
-  const toggleSpeak = (messageId: string, text: string) => {
+  const toggleSpeak = async (messageId: string, text: string) => {
     if (!text) return;
     if (speakingId === messageId) {
       stopAllSpeech();
       return;
     }
     if (!ttsSupported) {
+      setVoiceHint("Read-aloud is not supported in this browser.");
       setSpeakingId(null);
       return;
     }
-    const started = speakText(text, {
+    setVoiceHint(null);
+    setSpeakingId(messageId);
+    const started = await speakText(text, {
       preferredLang: langOpt.speechLang || "en-IN",
       onEnd: () => setSpeakingId((prev) => (prev === messageId ? null : prev)),
-      onError: () => setSpeakingId((prev) => (prev === messageId ? null : prev)),
+      onError: () => {
+        setSpeakingId((prev) => (prev === messageId ? null : prev));
+        setVoiceHint("Audio playback was blocked — tap Listen again or check system volume.");
+      },
     });
-    setSpeakingId(started ? messageId : null);
+    if (!started) {
+      setSpeakingId(null);
+    }
   };
 
   const handleSubmit = (e: FormEvent) => {
@@ -679,7 +704,7 @@ export default function ChatPanel({
                     <div className="mt-2 flex justify-end border-t border-white/8 pt-1.5">
                       <button
                         type="button"
-                        onClick={() => toggleSpeak(msg.id, msg.content)}
+                        onClick={() => void toggleSpeak(msg.id, msg.content)}
                         className={`inline-flex cursor-pointer items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium transition ${
                           isSpeaking
                             ? "border-red-400/50 bg-red-500/20 text-red-200 hover:bg-red-500/30"
@@ -842,28 +867,35 @@ export default function ChatPanel({
             <input
               type="text"
               value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              placeholder={langOpt.placeholder}
+              onChange={(e) => {
+                setDraft(e.target.value);
+                if (voiceHint) setVoiceHint(null);
+              }}
+              placeholder={listening ? "Listening..." : langOpt.placeholder}
               className="min-w-0 flex-1 bg-transparent py-1.5 text-sm text-[var(--text-primary)] placeholder:text-[#6b7280] focus:outline-none"
             />
 
-            {speechSupported ? (
-              <button
-                type="button"
-                onClick={toggleVoice}
-                className={`inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full transition ${
-                  listening
-                    ? "animate-pulse bg-[#FC8019]/20 text-[#FC8019] ring-1 ring-[#FC8019]/40"
-                    : "text-[#9ca3af] hover:bg-white/[0.06] hover:text-white"
-                }`}
-                aria-label={listening ? "Stop voice input" : "Start voice input"}
-                title={
-                  listening ? "Stop listening" : `Voice input (${langOpt.label})`
-                }
-              >
-                {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
-              </button>
-            ) : null}
+            <button
+              type="button"
+              onClick={toggleVoice}
+              className={`inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full transition ${
+                listening
+                  ? "animate-pulse bg-[#FC8019]/20 text-[#FC8019] ring-1 ring-[#FC8019]/40"
+                  : speechSupported
+                    ? "text-[#9ca3af] hover:bg-white/[0.06] hover:text-white"
+                    : "text-[#6b7280] opacity-70 hover:text-white"
+              }`}
+              aria-label={listening ? "Stop voice input" : "Start voice input"}
+              title={
+                listening
+                  ? "Stop listening"
+                  : speechSupported
+                    ? `Voice input (${langOpt.label})`
+                    : "Voice input unsupported in this browser"
+              }
+            >
+              {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+            </button>
 
             <LiquidGlassButton
               type="submit"
@@ -877,6 +909,19 @@ export default function ChatPanel({
             </LiquidGlassButton>
           </form>
         </div>
+
+        {listening || voiceHint ? (
+          <p className="mt-1.5 px-14 text-[11px] text-[#FFB088]">
+            {listening ? (
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#FC8019]" />
+                Listening ({langOpt.speechLang}) — speak now...
+              </span>
+            ) : (
+              voiceHint
+            )}
+          </p>
+        ) : null}
       </div>
     </section>
   );

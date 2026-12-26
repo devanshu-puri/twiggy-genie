@@ -15,8 +15,10 @@ from langchain_core.messages import AIMessage, BaseMessage
 from app.config import get_settings
 
 PRIMARY_MODEL_NAME = "gemini-2.5-flash"
+GEMINI_SECONDARY_MODEL_NAME = "gemini-2.0-flash"
 FALLBACK_MODEL_NAME = "openai/gpt-oss-120b"
 TERTIARY_MODEL_NAME = "openai/gpt-oss-20b"
+GROQ_INSTANT_MODEL_NAME = "llama-3.1-8b-instant"
 
 _HARD_SKIP_SIGNALS = (
     "403",
@@ -140,6 +142,22 @@ class LLMRouter:
         self._max_retries = max(0, max_retries_per_provider)
         self._retry_base_delay = max(0.0, retry_base_delay)
 
+    def describe_providers(self) -> list[str]:
+        """Return configured provider/model pairs in failover order (never exposes keys)."""
+        chain: list[str] = []
+        if self._primary_override is not None:
+            chain.append(f"gemini:{PRIMARY_MODEL_NAME}(override)")
+        elif self._gemini_key:
+            chain.append(f"gemini:{PRIMARY_MODEL_NAME}")
+            chain.append(f"gemini-flash:{GEMINI_SECONDARY_MODEL_NAME}")
+        if self._fallback_override is not None:
+            chain.append(f"groq:{FALLBACK_MODEL_NAME}(override)")
+        elif self._groq_key:
+            chain.append(f"groq:{FALLBACK_MODEL_NAME}")
+            chain.append(f"groq-fast:{TERTIARY_MODEL_NAME}")
+            chain.append(f"groq-instant:{GROQ_INSTANT_MODEL_NAME}")
+        return chain
+
     def _build_primary(self) -> Any | None:
         if self._primary_override is not None:
             return self._primary_override
@@ -151,8 +169,8 @@ class LLMRouter:
             model=PRIMARY_MODEL_NAME,
             google_api_key=self._gemini_key,
             temperature=0.1,
-            max_retries=1,
-            timeout=30,
+            max_retries=0,
+            timeout=15,
         )
 
     def _build_fallback(self) -> Any | None:
@@ -166,8 +184,8 @@ class LLMRouter:
             model=FALLBACK_MODEL_NAME,
             api_key=self._groq_key,
             temperature=0.1,
-            max_retries=1,
-            timeout=30,
+            max_retries=0,
+            timeout=15,
         )
 
     async def ainvoke_with_tools(
@@ -175,7 +193,7 @@ class LLMRouter:
         messages: Sequence[BaseMessage],
         tool_specs: Sequence[Any],
     ) -> LLMCallResult:
-        """Invoke primary LLM with bound tools; fail over to Groq on 429/503/timeout."""
+        """Invoke primary LLM with bound tools; fail over across independent quota buckets."""
         declarations = _to_tool_declarations(tool_specs)
         providers: list[tuple[str, str, Any]] = []
 
@@ -183,25 +201,58 @@ class LLMRouter:
         primary = self._build_primary()
         if primary is not None and now_mono >= _provider_skip_until.get("gemini", 0.0):
             providers.append(("gemini", PRIMARY_MODEL_NAME, primary))
+            if self._primary_override is None and self._gemini_key:
+                from langchain_google_genai import ChatGoogleGenerativeAI
+
+                if now_mono >= _provider_skip_until.get("gemini-flash", 0.0):
+                    providers.append(
+                        (
+                            "gemini-flash",
+                            GEMINI_SECONDARY_MODEL_NAME,
+                            ChatGoogleGenerativeAI(
+                                model=GEMINI_SECONDARY_MODEL_NAME,
+                                google_api_key=self._gemini_key,
+                                temperature=0.1,
+                                max_retries=0,
+                                timeout=15,
+                            ),
+                        )
+                    )
         fallback = self._build_fallback()
         if fallback is not None:
-            providers.append(("groq", FALLBACK_MODEL_NAME, fallback))
+            if now_mono >= _provider_skip_until.get("groq", 0.0) or self._fallback_override is not None:
+                providers.append(("groq", FALLBACK_MODEL_NAME, fallback))
             if self._fallback_override is None and self._groq_key:
                 from langchain_groq import ChatGroq
 
-                providers.append(
-                    (
-                        "groq-fast",
-                        TERTIARY_MODEL_NAME,
-                        ChatGroq(
-                            model=TERTIARY_MODEL_NAME,
-                            api_key=self._groq_key,
-                            temperature=0.1,
-                            max_retries=1,
-                            timeout=30,
-                        ),
+                if now_mono >= _provider_skip_until.get("groq-fast", 0.0):
+                    providers.append(
+                        (
+                            "groq-fast",
+                            TERTIARY_MODEL_NAME,
+                            ChatGroq(
+                                model=TERTIARY_MODEL_NAME,
+                                api_key=self._groq_key,
+                                temperature=0.1,
+                                max_retries=0,
+                                timeout=15,
+                            ),
+                        )
                     )
-                )
+                if now_mono >= _provider_skip_until.get("groq-instant", 0.0):
+                    providers.append(
+                        (
+                            "groq-instant",
+                            GROQ_INSTANT_MODEL_NAME,
+                            ChatGroq(
+                                model=GROQ_INSTANT_MODEL_NAME,
+                                api_key=self._groq_key,
+                                temperature=0.1,
+                                max_retries=0,
+                                timeout=15,
+                            ),
+                        )
+                    )
         elif primary is not None and not providers:
             providers.append(("gemini", PRIMARY_MODEL_NAME, primary))
 
@@ -255,7 +306,8 @@ class LLMRouter:
                         continue
 
                     if has_next and (
-                        is_fallback_worthy_error(exc) or provider_name in ("gemini", "groq")
+                        is_fallback_worthy_error(exc)
+                        or provider_name in ("gemini", "gemini-flash", "groq", "groq-fast")
                     ):
                         break
 
