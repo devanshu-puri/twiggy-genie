@@ -1,6 +1,11 @@
 import { useState, type FormEvent } from "react";
-import { X } from "lucide-react";
+import { MapPin, X } from "lucide-react";
 import { ALLERGENS, CITIES, DIETS, type DietType, type User } from "../lib/api";
+import {
+  getCityHotspots,
+  getDefaultCityAddress,
+  isPresetHotspotAddress,
+} from "../lib/cityHotspots";
 import { translateDietLabel } from "../lib/i18n";
 import { PAGE_STRINGS, trAllergen, trCity } from "../lib/i18nEnums";
 import { useLanguage } from "../lib/LanguageContext";
@@ -51,11 +56,9 @@ export default function ProfileModal({ user, onClose, onSave }: Props) {
   const mismatchedCity = findMismatchedCityInAddress(address, city);
 
   const handleCityChange = (nextCity: string) => {
-    const prevDefault = `${city} City Center`.toLowerCase();
-    const trimmed = address.trim().toLowerCase();
     setCity(nextCity);
-    if (!trimmed || trimmed === prevDefault) {
-      setAddress(`${nextCity} City Center`);
+    if (isPresetHotspotAddress(address)) {
+      setAddress(getDefaultCityAddress(nextCity));
     }
   };
 
@@ -179,9 +182,30 @@ export default function ProfileModal({ user, onClose, onSave }: Props) {
         </div>
 
         <div>
-          <label className="mb-1 block text-xs font-medium text-[var(--text-muted)]">
+          <label className="mb-1.5 block text-xs font-medium text-[var(--text-muted)]">
             {ps.lockedAddress}
           </label>
+          <div className="mb-2 flex flex-wrap gap-1.5">
+            {getCityHotspots(city).map((spot) => {
+              const selected =
+                address.trim().toLowerCase() === spot.address.toLowerCase();
+              return (
+                <button
+                  key={spot.address}
+                  type="button"
+                  onClick={() => setAddress(spot.address)}
+                  className={`inline-flex cursor-pointer items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] transition ${
+                    selected
+                      ? "border-[#FC8019]/60 bg-[#FC8019]/15 text-[#FFD1B3]"
+                      : "border-white/10 bg-white/5 text-[var(--text-muted)] hover:border-white/25 hover:text-white"
+                  }`}
+                >
+                  <MapPin className="h-3 w-3 shrink-0 text-[#FC8019]" />
+                  {spot.label}
+                </button>
+              );
+            })}
+          </div>
           <input
             type="text"
             value={address}
@@ -196,10 +220,10 @@ export default function ProfileModal({ user, onClose, onSave }: Props) {
               </span>
               <button
                 type="button"
-                onClick={() => setAddress(`${city} City Center`)}
+                onClick={() => setAddress(getDefaultCityAddress(city))}
                 className="shrink-0 cursor-pointer font-semibold text-amber-100 underline hover:text-white"
               >
-                Use {trCity(city, language)} Center
+                Use {getCityHotspots(city)[0]?.label ?? trCity(city, language)}
               </button>
             </div>
           ) : null}

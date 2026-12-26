@@ -455,11 +455,14 @@ def extract_turn_constraints(text: str) -> dict[str, Any]:
     if allergens_found:
         delta["extra_allergens"] = allergens_found
 
-    if re.search(r"\bjain\b", lower):
+    # Strip "non-veg"/"non veg"/"nonveg" before matching "veg"/"vegetarian" so hyphenated
+    # non-veg queries never falsely tighten a user's diet to vegetarian!
+    diet_scan = re.sub(r"\bnon[\s-]?veg(?:etarian)?\b", " ", lower)
+    if re.search(r"\bjain\b", diet_scan):
         delta["stricter_diet"] = "jain"
-    elif re.search(r"\b(?:pure\s+veg|veg|vegetarian)\b", lower):
+    elif re.search(r"\b(?:pure\s+veg|veg|vegetarian)\b", diet_scan):
         delta["stricter_diet"] = "veg"
-    elif re.search(r"\beggetarian\b", lower):
+    elif re.search(r"\beggetarian\b", diet_scan):
         delta["stricter_diet"] = "eggetarian"
 
     req_qty = extract_requested_quantity(text)

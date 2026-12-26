@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { CheckCircle2, ShieldCheck, AlertTriangle, XCircle } from "lucide-react";
+import { CheckCircle2, MapPin, ShieldCheck, AlertTriangle, XCircle } from "lucide-react";
 import {
   ALLERGENS,
   CITIES,
@@ -15,6 +15,11 @@ import {
   type HealthResponse,
   type StoredAuth,
 } from "./lib/api";
+import {
+  getCityHotspots,
+  getDefaultCityAddress,
+  isPresetHotspotAddress,
+} from "./lib/cityHotspots";
 import { LanguageProvider, useLanguage } from "./lib/LanguageContext";
 import { PAGE_STRINGS, trAllergen, trCity } from "./lib/i18nEnums";
 import { translateDietLabel } from "./lib/i18n";
@@ -48,10 +53,17 @@ function AppInner() {
   const [diet, setDiet] = useState<DietType>("veg");
   const [allergens, setAllergens] = useState<string[]>(["peanut"]);
   const [city, setCity] = useState<string>("Bengaluru");
-  const [address, setAddress] = useState("Indiranagar 100 Feet Road, Bengaluru");
+  const [address, setAddress] = useState(() => getDefaultCityAddress("Bengaluru"));
   const [budget, setBudget] = useState("500");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const handleSignupCityChange = (nextCity: string) => {
+    setCity(nextCity);
+    if (isPresetHotspotAddress(address)) {
+      setAddress(getDefaultCityAddress(nextCity));
+    }
+  };
 
   useEffect(() => {
     const controller = new AbortController();
@@ -360,7 +372,7 @@ function AppInner() {
               <div className="grid grid-cols-2 gap-2">
                 <select
                   value={city}
-                  onChange={(e) => setCity(e.target.value)}
+                  onChange={(e) => handleSignupCityChange(e.target.value)}
                   className="rounded-xl border border-white/12 bg-[#0f131a] px-3 py-2 text-sm text-[var(--text-primary)]"
                 >
                   {CITIES.map((c) => (
@@ -379,9 +391,31 @@ function AppInner() {
                 />
               </div>
 
+              <div className="flex flex-wrap gap-1.5">
+                {getCityHotspots(city).map((spot) => {
+                  const selected =
+                    address.trim().toLowerCase() === spot.address.toLowerCase();
+                  return (
+                    <button
+                      key={spot.address}
+                      type="button"
+                      onClick={() => setAddress(spot.address)}
+                      className={`inline-flex cursor-pointer items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] transition ${
+                        selected
+                          ? "border-[#FC8019]/60 bg-[#FC8019]/15 text-[#FFD1B3]"
+                          : "border-white/10 bg-white/5 text-[var(--text-muted)] hover:border-white/25 hover:text-white"
+                      }`}
+                    >
+                      <MapPin className="h-3 w-3 shrink-0 text-[#FC8019]" />
+                      {spot.label}
+                    </button>
+                  );
+                })}
+              </div>
+
               <input
                 type="text"
-                placeholder="Delivery address (server-locked)"
+                placeholder={`Delivery address in ${city} (server-locked)`}
                 value={address}
                 onChange={(e) => setAddress(e.target.value)}
                 className="w-full rounded-xl border border-white/12 bg-black/30 px-3.5 py-2 text-sm text-[var(--text-primary)]"

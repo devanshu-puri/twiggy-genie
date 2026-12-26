@@ -16,6 +16,7 @@ from langchain_core.messages import AIMessage
 from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
+from app.agent.graph import extract_turn_constraints, merge_session_constraints
 from app.agent.llm_router import LLMRouter
 from app.database import get_db
 from app.domain.constants import (
@@ -23,7 +24,7 @@ from app.domain.constants import (
     MAX_DELIVERY_ETA_MIN,
     get_city_centroid,
 )
-from app.domain.discovery import is_explicit_order_command
+from app.domain.discovery import detect_clarification_need, is_explicit_order_command
 from app.domain.policy import build_trust_receipt
 from app.main import create_app
 from app.mcp.auth_context import set_mcp_session_factory_override
@@ -96,6 +97,30 @@ async def invariants_server(tmp_path: Path):
         await task
         set_mcp_session_factory_override(None)
         await engine.dispose()
+
+
+def test_nonveg_queries_never_tighten_diet_to_veg() -> None:
+    msg = "Spicy non-veg under ₹300 in 30 min, no shellfish"
+    delta = extract_turn_constraints(msg)
+    assert "stricter_diet" not in delta
+    assert delta["max_price"] == 300
+    assert delta["max_eta_minutes"] == 30
+    assert delta["min_spice"] == 3
+    assert delta["extra_allergens"] == ["shellfish"]
+
+    merged, tightened = merge_session_constraints(
+        {}, delta, profile_diet="nonveg", profile_allergens=["gluten", "soy", "shellfish"]
+    )
+    assert "stricter_diet" not in merged
+    assert tightened is True  # max_price tightened from None -> 300
+
+    assert "stricter_diet" not in extract_turn_constraints("non veg chicken biryani")
+    assert "stricter_diet" not in extract_turn_constraints("nonveg spicy starter")
+    assert extract_turn_constraints("order veg under 200")["stricter_diet"] == "veg"
+
+    # Clarification detector must NOT confuse "non-veg chicken biryani" for a veg/non-veg conflict.
+    assert detect_clarification_need("spicy non-veg chicken biryani") is None
+    assert detect_clarification_need("veg chicken biryani") is not None
 
 
 def test_explicit_order_command_separates_browse_vs_order() -> None:

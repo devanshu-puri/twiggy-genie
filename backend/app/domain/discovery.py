@@ -298,8 +298,11 @@ def detect_clarification_need(
             ],
         )
 
-    # Conflicting diet/cuisine hints (e.g. "veg chicken biryani").
-    if re.search(r"\bveg\b", lower) and re.search(r"\b(?:chicken|mutton|prawn|fish|crab)\b", lower):
+    # Conflicting diet/cuisine hints (e.g. "veg chicken biryani"), ignoring "non-veg"/"non veg".
+    diet_scan = re.sub(r"\bnon[\s-]?veg(?:etarian)?\b", " ", lower)
+    if re.search(r"\bveg\b", diet_scan) and re.search(
+        r"\b(?:chicken|mutton|prawn|fish|crab)\b", lower
+    ):
         return ClarificationPrompt(
             question="You mentioned both veg and a non-veg dish — which should I search for?",
             quick_replies=["Veg only", "Non-veg is fine"],
