@@ -1,7 +1,17 @@
 import { useState } from "react";
-import { AlertTriangle, Check, CheckCircle2, Copy, ShieldAlert, ShieldCheck, X } from "lucide-react";
+import {
+  AlertTriangle,
+  Check,
+  CheckCircle2,
+  Copy,
+  Download,
+  ShieldAlert,
+  ShieldCheck,
+  X,
+} from "lucide-react";
 import { useTranslatedTexts } from "../hooks/useTranslatedTexts";
-import type { TrustReceiptPayload } from "../lib/api";
+import type { Order, TrustReceiptPayload } from "../lib/api";
+import { downloadEBillImage, ebillFromReceipt } from "../lib/ebill";
 import { trCheckName, trReceiptLabel } from "../lib/i18nEnums";
 import { useLanguage } from "../lib/LanguageContext";
 import LiquidGlassButton from "./LiquidGlassButton";
@@ -13,6 +23,7 @@ interface Props {
   highValueStep: number;
   isActive: boolean;
   receiptState?: ReceiptLifecycleState;
+  matchedOrder?: Order | null;
   busy: boolean;
   authToken?: string | null;
   onConfirm: (confirmationId: string) => void;
@@ -83,6 +94,7 @@ export default function TrustReceiptCard({
   highValueStep,
   isActive,
   receiptState,
+  matchedOrder = null,
   busy,
   authToken,
   onConfirm,
@@ -268,24 +280,39 @@ export default function TrustReceiptCard({
               </button>
             </div>
           ) : effectiveState === "PLACED" ? (
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <LiquidGlassButton
                 shape="pill"
                 variant="emerald"
                 onClick={() => onFocusOrderTracker?.()}
-                title="View Live Order Tracker"
+                title={t.liveOrderTracker}
               >
                 <Check className="h-3.5 w-3.5" />
-                Order Placed ✓
+                {t.orderPlaced}
               </LiquidGlassButton>
-              <button
-                type="button"
-                onClick={() => void handleCopyText()}
-                className="inline-flex cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-[#3c3a34] hover:bg-black/5"
-              >
-                {copied ? <Check className="h-3 w-3 text-emerald-700" /> : <Copy className="h-3 w-3" />}
-                {copied ? t.copied : t.copyText}
-              </button>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => downloadEBillImage(ebillFromReceipt(receipt, matchedOrder))}
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-black/20 bg-white px-2.5 py-1 text-[10.5px] font-semibold text-[#111214] transition hover:bg-[#FAF7F0]"
+                  title={t.downloadEBill}
+                >
+                  <Download className="h-3 w-3 text-[#FC8019]" />
+                  {t.downloadEBill}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyText()}
+                  className="inline-flex cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-[#3c3a34] hover:bg-black/5"
+                >
+                  {copied ? (
+                    <Check className="h-3 w-3 text-emerald-700" />
+                  ) : (
+                    <Copy className="h-3 w-3" />
+                  )}
+                  {copied ? t.copied : t.copyText}
+                </button>
+              </div>
             </div>
           ) : (
             <div className="flex items-center justify-between gap-2">

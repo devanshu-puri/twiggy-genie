@@ -153,6 +153,7 @@ interface Props {
   onConfirm: (confirmationId: string) => void;
   onCancelPreview: () => void;
   activeOrder?: Order | null;
+  orders?: Order[];
   onFocusOrderTracker?: () => void;
   uiPhase?: UIPhase;
   suggestedQuantity?: number;
@@ -350,6 +351,7 @@ export default function ChatPanel({
   onConfirm,
   onCancelPreview,
   activeOrder = null,
+  orders = [],
   onFocusOrderTracker,
   uiPhase = "IDLE",
   suggestedQuantity = 1,
@@ -911,23 +913,33 @@ export default function ChatPanel({
 
                 {msg.trustReceipt ? (
                   <div className="w-full max-w-full">
-                    <TrustReceiptCard
-                      receipt={msg.trustReceipt}
-                      highValueStep={pendingHighValueStep}
-                      isActive={pendingConfirmationId === msg.trustReceipt.confirmation_id}
-                      receiptState={
-                        placedConfirmationIds.includes(msg.trustReceipt.confirmation_id)
-                          ? "PLACED"
-                          : pendingConfirmationId === msg.trustReceipt.confirmation_id
-                            ? "ACTIVE"
-                            : "SUPERSEDED"
-                      }
-                      busy={confirmBusy || streaming}
-                      authToken={authToken}
-                      onConfirm={onConfirm}
-                      onCancel={onCancelPreview}
-                      onFocusOrderTracker={onFocusOrderTracker}
-                    />
+                    {(() => {
+                      const receiptCnf = msg.trustReceipt.confirmation_id;
+                      const matchedOrder =
+                        orders.find((o) => o.confirmation_id === receiptCnf) ?? null;
+                      const isPlaced =
+                        Boolean(matchedOrder) || placedConfirmationIds.includes(receiptCnf);
+                      return (
+                        <TrustReceiptCard
+                          receipt={msg.trustReceipt}
+                          highValueStep={pendingHighValueStep}
+                          isActive={pendingConfirmationId === receiptCnf}
+                          receiptState={
+                            isPlaced
+                              ? "PLACED"
+                              : pendingConfirmationId === receiptCnf
+                                ? "ACTIVE"
+                                : "SUPERSEDED"
+                          }
+                          matchedOrder={matchedOrder}
+                          busy={confirmBusy || streaming}
+                          authToken={authToken}
+                          onConfirm={onConfirm}
+                          onCancel={onCancelPreview}
+                          onFocusOrderTracker={onFocusOrderTracker}
+                        />
+                      );
+                    })()}
                   </div>
                 ) : null}
 

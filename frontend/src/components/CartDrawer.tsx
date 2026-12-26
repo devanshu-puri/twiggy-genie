@@ -1,6 +1,8 @@
 import { useState } from "react";
 import {
   Clock,
+  Download,
+  FileText,
   Minus,
   Plus,
   ReceiptText,
@@ -13,9 +15,11 @@ import {
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useTranslatedTexts } from "../hooks/useTranslatedTexts";
 import type { Cart, Order, UserProfile } from "../lib/api";
+import { downloadEBillImage, ebillFromOrder, type EBillData } from "../lib/ebill";
 import { translateDietLabel } from "../lib/i18n";
 import { PAGE_STRINGS, trAllergen, trCity, trOrderStatus } from "../lib/i18nEnums";
 import { useLanguage } from "../lib/LanguageContext";
+import EBillModal from "./EBillModal";
 import OrderStageDotMatrix from "./OrderStageDotMatrix";
 
 interface Props {
@@ -70,6 +74,7 @@ export default function CartDrawer({
   onReorderOrder,
 }: Props) {
   const [tab, setTab] = useState<"cart" | "orders">("cart");
+  const [previewBill, setPreviewBill] = useState<EBillData | null>(null);
   const reducedMotion = Boolean(useReducedMotion());
   const { language, t } = useLanguage();
   const ps = PAGE_STRINGS[language];
@@ -402,7 +407,24 @@ export default function CartDrawer({
                     </ul>
                   ) : null}
 
-                  <div className="mt-2.5 flex items-center gap-2 border-t border-white/[0.06] pt-2.5">
+                  <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-white/[0.06] pt-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setPreviewBill(ebillFromOrder(order))}
+                      className="inline-flex cursor-pointer items-center justify-center gap-1 rounded-full border border-white/15 bg-white/[0.05] px-2.5 py-1.5 text-[11px] font-medium text-white/90 transition hover:border-[#FC8019]/45 hover:bg-white/[0.10]"
+                    >
+                      <FileText className="h-3 w-3 text-[#FFB088]" />
+                      {t.viewEBill}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => downloadEBillImage(ebillFromOrder(order))}
+                      aria-label={`${t.downloadEBill} ${order.order_id}`}
+                      title={t.downloadEBill}
+                      className="inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full border border-white/15 bg-white/[0.05] text-white/80 transition hover:border-[#FC8019]/45 hover:text-[#FFB088]"
+                    >
+                      <Download className="h-3 w-3" />
+                    </button>
                     {onReorderOrder ? (
                       <button
                         type="button"
@@ -432,6 +454,8 @@ export default function CartDrawer({
           </ul>
         )}
       </div>
+
+      <EBillModal bill={previewBill} onClose={() => setPreviewBill(null)} />
     </div>
   );
 }

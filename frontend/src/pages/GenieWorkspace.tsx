@@ -904,6 +904,7 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
             onConfirm={(cnfId) => void handleConfirmAction("confirm_order", cnfId)}
             onCancelPreview={() => void handleConfirmAction("cancel_preview")}
             activeOrder={activeOrder}
+            orders={orders}
             onFocusOrderTracker={() => setMobileSheet("cart")}
             uiPhase={uiPhase}
             suggestedQuantity={suggestedQuantity}

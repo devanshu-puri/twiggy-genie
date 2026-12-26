@@ -57,6 +57,11 @@ export interface UIStrings {
   cancel: string;
   placing: string;
   sealedAndVerified: string;
+  orderPlaced: string;
+  viewEBill: string;
+  downloadEBill: string;
+  printSavePdf: string;
+  orderInvoice: string;
   copyText: string;
   copied: string;
   liveOrderTracker: string;
@@ -161,6 +166,11 @@ export const LANGUAGE_OPTIONS: LanguageOption[] = [
       cancel: "Cancel",
       placing: "Placing...",
       sealedAndVerified: "Sealed & Verified",
+      orderPlaced: "Order Placed",
+      viewEBill: "View e-Bill",
+      downloadEBill: "Download e-Bill",
+      printSavePdf: "Print / Save PDF",
+      orderInvoice: "Order Invoice",
       copyText: "Copy text",
       copied: "Copied!",
       liveOrderTracker: "Live order tracker",
@@ -249,6 +259,11 @@ export const LANGUAGE_OPTIONS: LanguageOption[] = [
       cancel: "रद्द करें",
       placing: "ऑर्डर हो रहा है...",
       sealedAndVerified: "सीलबंद और सत्यापित",
+      orderPlaced: "ऑर्डर प्लेस हो गया",
+      viewEBill: "ई-बिल देखें",
+      downloadEBill: "ई-बिल डाउनलोड करें",
+      printSavePdf: "प्रिंट / PDF सेव करें",
+      orderInvoice: "ऑर्डर इनवॉइस",
       copyText: "टेक्स्ट कॉपी करें",
       copied: "कॉपी हो गया!",
       liveOrderTracker: "लाइव ऑर्डर ट्रैकर",
@@ -337,6 +352,11 @@ export const LANGUAGE_OPTIONS: LanguageOption[] = [
       cancel: "ரத்து செய்",
       placing: "ஆர்டர் செய்கிறது...",
       sealedAndVerified: "முத்திரையிட்டு சரிபார்க்கப்பட்டது",
+      orderPlaced: "ஆர்டர் செய்யப்பட்டது",
+      viewEBill: "இ-பில் பார்",
+      downloadEBill: "இ-பில் பதிவிறக்கு",
+      printSavePdf: "அச்சிடு / PDF சேமி",
+      orderInvoice: "ஆர்டர் ரசீது",
       copyText: "நகலெடு",
       copied: "நகலெடுக்கப்பட்டது!",
       liveOrderTracker: "நேரலை ஆர்டர் கண்காணிப்பு",
@@ -425,6 +445,11 @@ export const LANGUAGE_OPTIONS: LanguageOption[] = [
       cancel: "ರದ್ದುಮಾಡಿ",
       placing: "ಆರ್ಡರ್ ಆಗುತ್ತಿದೆ...",
       sealedAndVerified: "ಮುದ್ರಿತ & ಪರಿಶೀಲಿಸಲಾಗಿದೆ",
+      orderPlaced: "ಆರ್ಡರ್ ಆಗಿದೆ",
+      viewEBill: "ಇ-ಬಿಲ್ ನೋಡಿ",
+      downloadEBill: "ಇ-ಬಿಲ್ ಡೌನ್‌ಲೋಡ್",
+      printSavePdf: "ಪ್ರಿಂಟ್ / PDF ಉಳಿಸಿ",
+      orderInvoice: "ಆರ್ಡರ್ ಇನ್‌ವಾಯ್ಸ್",
       copyText: "ಕಾಪಿ ಮಾಡಿ",
       copied: "ಕಾಪಿ ಆಯಿತು!",
       liveOrderTracker: "ಲೈವ್ ಆರ್ಡರ್ ಟ್ರ್ಯಾಕರ್",
@@ -513,6 +538,11 @@ export const LANGUAGE_OPTIONS: LanguageOption[] = [
       cancel: "రద్దు చేయి",
       placing: "ఆర్డర్ అవుతోంది...",
       sealedAndVerified: "సీల్ చేసి ధృవీకరించబడింది",
+      orderPlaced: "ఆర్డర్ ప్లేస్ అయింది",
+      viewEBill: "ఇ-బిల్ చూడు",
+      downloadEBill: "ఇ-బిల్ డౌన్‌లోడ్",
+      printSavePdf: "ప్రింట్ / PDF సేవ్",
+      orderInvoice: "ఆర్డర్ ఇన్‌వాయిస్",
       copyText: "కాపీ చేయి",
       copied: "కాపీ అయింది!",
       liveOrderTracker: "లైవ్ ఆర్డర్ ట్రాకర్",
