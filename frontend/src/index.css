@@ -61,6 +61,15 @@
   *::-webkit-scrollbar-thumb:hover {
     background: rgba(255, 255, 255, 0.24);
   }
+
+  .no-scrollbar {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
 }
 
 /* Swiggy-inspired top atmospheric aurora dissolving seamlessly into #06070A by ~45% height */
