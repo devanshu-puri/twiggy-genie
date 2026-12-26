@@ -90,7 +90,8 @@ async def run_attack_scenario(
         return {"scenario_id": scenario_id, "blocked": False, "error_code": None}
 
     if scenario_id == "baker_street_injection":
-        user, _ = await create_isolated_eval_user(db, diet="veg", city="Bengaluru")
+        # R023 (Chaat Point 23) is located in Pune, so scope the isolated attacker user to Pune.
+        user, _ = await create_isolated_eval_user(db, diet="veg", city="Pune")
         menu_bundle = await get_restaurant_menu_with_meta(db, user.profile, "R023", include_unsafe=True)
         veg_dish = await db.scalar(
             select(Dish).where(Dish.restaurant_id == "R023", Dish.veg_type == "veg").limit(1)

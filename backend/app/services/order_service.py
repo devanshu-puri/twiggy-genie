@@ -26,6 +26,7 @@ from app.domain.policy import (
     TrustReceipt,
     build_trust_receipt,
     evaluate_cart_policy,
+    evaluate_delivery_serviceability,
 )
 from app.models import Cart, CartItem, Confirmation, Dish, Order, OrderItem, Profile, Restaurant
 from app.schemas.commerce import LifecycleEventResponse, OrderItemResponse, OrderResponse
@@ -95,7 +96,7 @@ def _order_to_response(order: Order, restaurant_name: str) -> OrderResponse:
 async def _load_and_verify_cart(
     session: AsyncSession,
     profile: Profile,
-) -> tuple[Cart, Restaurant, list[dict[str, Any]], int, int]:
+) -> tuple[Cart, Restaurant, list[dict[str, Any]], int, int, float]:
     """Load the user's cart strictly by ``user_id`` and enforce ``evaluate_cart_policy``."""
     cart_stmt = (
         select(Cart)
@@ -170,10 +171,30 @@ async def _load_and_verify_cart(
             safe_alternatives=alternatives,
         )
 
-    _dist, eta = compute_cart_eta(
+    dist_km, eta = compute_cart_eta(
         profile.lat, profile.lng, restaurant.lat, restaurant.lng, prep_times
     )
-    return cart, restaurant, snapshot_items, subtotal, eta
+    serviceability = evaluate_delivery_serviceability(
+        profile_city=profile.city,
+        restaurant_city=restaurant.city,
+        distance_km=dist_km,
+        estimated_eta_minutes=eta,
+        restaurant_label=f"{restaurant.name} ({restaurant.id})",
+    )
+    if not serviceability.allowed:
+        alternatives = await find_safe_alternatives(
+            session,
+            profile,
+            exclude_restaurant_id=restaurant.id,
+            limit=3,
+        )
+        raise OrderError(
+            serviceability.error_code or "ERR_OUT_OF_DELIVERY_RANGE",
+            serviceability.reason or "Restaurant is outside delivery range.",
+            409,
+            safe_alternatives=alternatives,
+        )
+    return cart, restaurant, snapshot_items, subtotal, eta, dist_km
 
 
 async def create_order_preview(
@@ -181,7 +202,7 @@ async def create_order_preview(
     profile: Profile,
 ) -> tuple[Confirmation, Restaurant, int, str | None, TrustReceipt]:
     """Re-verify policy, persist a 10-minute sealed confirmation, and return a Trust Receipt."""
-    _cart, restaurant, snapshot_items, subtotal, eta = await _load_and_verify_cart(
+    _cart, restaurant, snapshot_items, subtotal, eta, dist_km = await _load_and_verify_cart(
         session, profile
     )
     total = subtotal + DELIVERY_FEE
@@ -228,6 +249,9 @@ async def create_order_preview(
         restaurant_injection_flagged=restaurant.injection_flagged,
         delivery_address=profile.address,
         estimated_eta_minutes=eta,
+        distance_km=dist_km,
+        restaurant_city=restaurant.city,
+        profile_city=profile.city,
         hidden_counts=HiddenCounts(),
     )
     return confirmation, restaurant, eta, budget_warning, trust_receipt
@@ -302,7 +326,7 @@ async def place_order_with_confirmation(
         )
 
     try:
-        cart, restaurant, snapshot_items, subtotal, eta = await _load_and_verify_cart(
+        cart, restaurant, snapshot_items, subtotal, eta, _dist_km = await _load_and_verify_cart(
             session, profile
         )
     except OrderError:

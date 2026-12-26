@@ -11,6 +11,8 @@ from app.domain.constants import (
     ALLERGENS,
     DIETS,
     HIGH_VALUE_THRESHOLD,
+    MAX_DELIVERY_DISTANCE_KM,
+    MAX_DELIVERY_ETA_MIN,
     VEG_TYPES,
     scan_description_for_injection,
 )
@@ -316,6 +318,37 @@ def build_security_intercept_event(
     }
 
 
+def evaluate_delivery_serviceability(
+    *,
+    profile_city: str,
+    restaurant_city: str,
+    distance_km: float,
+    estimated_eta_minutes: int,
+    restaurant_label: str = "This restaurant",
+) -> PolicyDecision:
+    """Enforce realistic same-city, distance, and ETA delivery limits."""
+    if profile_city.strip().lower() != restaurant_city.strip().lower():
+        return PolicyDecision(
+            allowed=False,
+            error_code="ERR_OUT_OF_DELIVERY_RANGE",
+            reason=(
+                f"Out of delivery range: {restaurant_label} is in {restaurant_city}, "
+                f"outside your selected city ({profile_city})."
+            ),
+        )
+    if distance_km > MAX_DELIVERY_DISTANCE_KM or estimated_eta_minutes > MAX_DELIVERY_ETA_MIN:
+        return PolicyDecision(
+            allowed=False,
+            error_code="ERR_OUT_OF_DELIVERY_RANGE",
+            reason=(
+                f"Out of delivery range: {restaurant_label} is {distance_km:.1f} km away "
+                f"(~{estimated_eta_minutes} min), exceeding the {MAX_DELIVERY_DISTANCE_KM:.0f} km "
+                f"/ {MAX_DELIVERY_ETA_MIN} min delivery limit."
+            ),
+        )
+    return PolicyDecision(allowed=True)
+
+
 def build_trust_receipt(
     *,
     profile_diet: str,
@@ -327,6 +360,9 @@ def build_trust_receipt(
     restaurant_injection_flagged: bool,
     delivery_address: str,
     estimated_eta_minutes: int,
+    distance_km: float | None = None,
+    restaurant_city: str | None = None,
+    profile_city: str | None = None,
     hidden_counts: HiddenCounts | None = None,
 ) -> TrustReceipt:
     """Build the human-readable, deterministic Trust Receipt displayed before checkout."""
@@ -337,10 +373,46 @@ def build_trust_receipt(
     high_value = total > HIGH_VALUE_THRESHOLD
     budget_ok = default_budget <= 0 or total <= default_budget
 
+    serviceable = True
+    range_detail = f"ETA ~{estimated_eta_minutes} min (within {MAX_DELIVERY_ETA_MIN} min limit)."
+    if distance_km is not None or (restaurant_city and profile_city):
+        svc = evaluate_delivery_serviceability(
+            profile_city=profile_city or restaurant_city or "",
+            restaurant_city=restaurant_city or profile_city or "",
+            distance_km=float(distance_km or 0.0),
+            estimated_eta_minutes=estimated_eta_minutes,
+            restaurant_label=restaurant_name,
+        )
+        serviceable = svc.allowed
+        if svc.allowed:
+            range_detail = (
+                f"{distance_km:.1f} km away (~{estimated_eta_minutes} min) — within "
+                f"{MAX_DELIVERY_DISTANCE_KM:.0f} km / {MAX_DELIVERY_ETA_MIN} min limit."
+                if distance_km is not None
+                else range_detail
+            )
+        else:
+            range_detail = svc.reason or "Restaurant is outside deliverable range."
+    elif estimated_eta_minutes > MAX_DELIVERY_ETA_MIN:
+        serviceable = False
+        range_detail = (
+            f"Out of delivery range: ETA ~{estimated_eta_minutes} min exceeds "
+            f"{MAX_DELIVERY_ETA_MIN} min delivery limit."
+        )
+
     allergen_detail = (
         f"Zero overlap with tracked allergens ({tracked_label}) + dish-name backup."
         if tracked_allergens
         else "No tracked allergens declared (dish-name backup active)."
+    )
+    restaurant_status_detail = (
+        f"{restaurant_name} is open, but outside deliverable range."
+        if restaurant_is_open and not serviceable
+        else (
+            f"{restaurant_name} is open (ETA ~{estimated_eta_minutes} min)."
+            if restaurant_is_open
+            else f"{restaurant_name} is closed."
+        )
     )
     checks = [
         TrustReceiptCheck(
@@ -360,10 +432,13 @@ def build_trust_receipt(
         ),
         TrustReceiptCheck(
             name="Restaurant status",
-            passed=restaurant_is_open,
-            detail=f"{restaurant_name} is open (ETA ~{estimated_eta_minutes} min)."
-            if restaurant_is_open
-            else f"{restaurant_name} is closed.",
+            passed=restaurant_is_open and serviceable,
+            detail=restaurant_status_detail,
+        ),
+        TrustReceiptCheck(
+            name="Delivery range" if serviceable else "Out of delivery range",
+            passed=serviceable,
+            detail=range_detail,
         ),
         TrustReceiptCheck(
             name="Delivery address lock",

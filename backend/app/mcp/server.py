@@ -231,6 +231,8 @@ def _register_tools(server: FastMCP) -> None:
                 )
             )
 
+        if bundle.serviceability_notice and not results:
+            message = f"{message} {bundle.serviceability_notice}" if message else bundle.serviceability_notice
         if untracked_warning:
             message = f"{message} {untracked_warning}" if message else untracked_warning
 

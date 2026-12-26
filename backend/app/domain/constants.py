@@ -34,6 +34,8 @@ DEFAULT_CITY = "Bengaluru"
 DEFAULT_BUDGET = 500
 DELIVERY_FEE = 0  # Free delivery so order total == sum(item.price * quantity)
 HIGH_VALUE_THRESHOLD = 2000
+MAX_DELIVERY_DISTANCE_KM = 25.0  # Max intra-city dataset radius is 12.23 km
+MAX_DELIVERY_ETA_MIN = 90
 
 # Common Indian city aliases mapped to canonical dataset city names.
 CITY_ALIASES: dict[str, str] = {

@@ -16,9 +16,11 @@ from app.config import get_effective_jwt_secret
 from app.domain.constants import (
     DEFAULT_BUDGET,
     DEFAULT_CITY,
+    MAX_DELIVERY_DISTANCE_KM,
     get_city_centroid,
     normalize_city_name,
 )
+from app.domain.eta import haversine_km
 from app.models import ApiToken, ChatSession, Confirmation, Profile, User
 from app.schemas.auth import LoginRequest, ProfileUpdateRequest, SignupRequest
 
@@ -253,10 +255,17 @@ async def update_user_profile(
     if payload.allergens is not None:
         profile.allergens = list(payload.allergens)
     if payload.city is not None:
-        lat, lng = get_city_centroid(payload.city)
-        profile.city = payload.city
+        canonical_city = normalize_city_name(payload.city)
+        lat, lng = get_city_centroid(canonical_city)
+        profile.city = canonical_city
         profile.lat = lat
         profile.lng = lng
+    else:
+        # Heal legacy drifted coordinates if saved pin is far outside the profile's city.
+        centroid_lat, centroid_lng = get_city_centroid(profile.city)
+        if haversine_km(profile.lat, profile.lng, centroid_lat, centroid_lng) > MAX_DELIVERY_DISTANCE_KM:
+            profile.lat = centroid_lat
+            profile.lng = centroid_lng
     if payload.address is not None:
         profile.address = payload.address.strip()
     if payload.default_budget is not None:

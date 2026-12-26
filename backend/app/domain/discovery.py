@@ -308,6 +308,15 @@ def detect_clarification_need(
     return None
 
 
+_EXPLICIT_ADD_ORDER_RE = re.compile(
+    r"(?:\b(?:order|buy|pack|send\s+me|place\s+(?:an?\s+|the\s+)?order|checkout|preview|"
+    r"trust\s+receipt|add\s+(?:to\s+cart|the\s+|it\b|that\b|this\b|[a-z]+)|"
+    r"get\s+me\s+(?!options?\b|suggestions?\b|a\s+list\b|ideas?\b))\b|"
+    r"^\s*\d{1,2}\s*(?:x\s*)?(?!min\b|mins\b|minutes\b|km\b|rs\b|inr\b|rupees\b)[a-z])",
+    re.IGNORECASE,
+)
+
+
 def is_discovery_only_query(text: str) -> bool:
     """Return True when the user wants to browse/compare options without auto-adding to cart."""
     cleaned = (text or "").strip()
@@ -317,3 +326,16 @@ def is_discovery_only_query(text: str) -> bool:
     return bool(_DISCOVERY_ONLY_RE.search(cleaned)) and not bool(
         _EXPLICIT_ORDER_RE.search(without_what_to_order)
     )
+
+
+def is_explicit_order_command(text: str) -> bool:
+    """Return True ONLY when the user explicitly requests adding, ordering, or previewing."""
+    cleaned = (text or "").strip()
+    if not cleaned:
+        return False
+    if is_discovery_only_query(cleaned):
+        return False
+    without_what_to_order = re.sub(
+        r"\bwhat\s+to\s+order\b", "what to eat", cleaned, flags=re.IGNORECASE
+    )
+    return bool(_EXPLICIT_ADD_ORDER_RE.search(without_what_to_order))

@@ -17,6 +17,27 @@ interface Props {
   }) => Promise<void>;
 }
 
+const CITY_KEYWORDS: Record<string, string[]> = {
+  Bengaluru: ["bengaluru", "bangalore", "blr"],
+  Mumbai: ["mumbai", "bombay", "thane", "navi mumbai"],
+  Delhi: ["delhi", "new delhi", "ncr", "gurgaon", "noida"],
+  Hyderabad: ["hyderabad", "hyd", "secunderabad"],
+  Chennai: ["chennai", "madras"],
+  Pune: ["pune", "poona", "pimpri"],
+};
+
+function findMismatchedCityInAddress(address: string, selectedCity: string): string | null {
+  const lower = address.toLowerCase();
+  if (!lower.trim()) return null;
+  for (const [knownCity, keywords] of Object.entries(CITY_KEYWORDS)) {
+    if (knownCity === selectedCity) continue;
+    if (keywords.some((kw) => new RegExp(`\\b${kw}\\b`, "i").test(lower))) {
+      return knownCity;
+    }
+  }
+  return null;
+}
+
 export default function ProfileModal({ user, onClose, onSave }: Props) {
   const [diet, setDiet] = useState<DietType>(user.profile.diet);
   const [allergens, setAllergens] = useState<string[]>(user.profile.allergens);
@@ -27,6 +48,16 @@ export default function ProfileModal({ user, onClose, onSave }: Props) {
   const [error, setError] = useState<string | null>(null);
   const { language, t } = useLanguage();
   const ps = PAGE_STRINGS[language];
+  const mismatchedCity = findMismatchedCityInAddress(address, city);
+
+  const handleCityChange = (nextCity: string) => {
+    const prevDefault = `${city} City Center`.toLowerCase();
+    const trimmed = address.trim().toLowerCase();
+    setCity(nextCity);
+    if (!trimmed || trimmed === prevDefault) {
+      setAddress(`${nextCity} City Center`);
+    }
+  };
 
   const toggleAllergen = (item: string) => {
     setAllergens((prev) =>
@@ -123,7 +154,7 @@ export default function ProfileModal({ user, onClose, onSave }: Props) {
             <label className="mb-1 block text-xs font-medium text-[var(--text-muted)]">{ps.cityLabel}</label>
             <select
               value={city}
-              onChange={(e) => setCity(e.target.value)}
+              onChange={(e) => handleCityChange(e.target.value)}
               className="w-full rounded-lg border border-white/15 bg-[#0f131a] px-3 py-2 text-sm text-[var(--text-primary)]"
             >
               {CITIES.map((c) => (
@@ -157,6 +188,21 @@ export default function ProfileModal({ user, onClose, onSave }: Props) {
             onChange={(e) => setAddress(e.target.value)}
             className="w-full rounded-lg border border-white/15 bg-[#0f131a] px-3 py-2 text-sm text-[var(--text-primary)]"
           />
+          {mismatchedCity ? (
+            <div className="mt-1.5 flex items-center justify-between gap-2 rounded-lg border border-amber-400/30 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-200">
+              <span>
+                Address mentions {trCity(mismatchedCity, language)} while city is{" "}
+                {trCity(city, language)}.
+              </span>
+              <button
+                type="button"
+                onClick={() => setAddress(`${city} City Center`)}
+                className="shrink-0 cursor-pointer font-semibold text-amber-100 underline hover:text-white"
+              >
+                Use {trCity(city, language)} Center
+              </button>
+            </div>
+          ) : null}
         </div>
 
         {error ? <p className="text-xs text-red-300">{error}</p> : null}

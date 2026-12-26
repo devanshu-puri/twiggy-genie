@@ -11,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.domain.constants import normalize_city
+from app.domain.constants import MAX_DELIVERY_DISTANCE_KM, MAX_DELIVERY_ETA_MIN, normalize_city
 from app.domain.eta import compute_dish_eta, haversine_km
 from app.domain.policy import (
     HiddenCounts,
@@ -44,6 +44,7 @@ class SearchResultBundle:
     restaurants: list[RestaurantSummaryResponse]
     hidden_counts: HiddenCounts = field(default_factory=HiddenCounts)
     security_events: list[dict[str, Any]] = field(default_factory=list)
+    serviceability_notice: str | None = None
 
 
 @dataclass(frozen=True)
@@ -116,9 +117,11 @@ async def find_safe_alternatives(
             if not decision.allowed:
                 continue
 
-            _dist, eta = compute_dish_eta(
+            dist_km, eta = compute_dish_eta(
                 profile.lat, profile.lng, restaurant.lat, restaurant.lng, dish.prep_minutes
             )
+            if dist_km > MAX_DELIVERY_DISTANCE_KM or eta > MAX_DELIVERY_ETA_MIN:
+                continue
             within_budget_rank = 0 if (budget_cap is None or dish.price <= budget_cap) else 1
             candidates.append(
                 (
@@ -201,11 +204,73 @@ _SPELLING_VARIANT_GROUPS: tuple[tuple[str, ...], ...] = (
 )
 
 
+_MEAL_QUERY_KEYWORDS = frozenset(
+    {"lunch", "dinner", "breakfast", "meal", "meals", "thali", "brunch", "tiffin"}
+)
+_SWEET_OR_DRINK_KEYWORDS = frozenset(
+    {
+        "dessert",
+        "desserts",
+        "sweet",
+        "sweets",
+        "mithai",
+        "rasmalai",
+        "gulab",
+        "jamun",
+        "halwa",
+        "kheer",
+        "ice",
+        "cream",
+        "cake",
+        "brownie",
+        "pastry",
+        "rabri",
+        "laddu",
+        "barfi",
+        "drink",
+        "drinks",
+        "beverage",
+        "beverages",
+        "lassi",
+        "shake",
+        "juice",
+        "chai",
+        "coffee",
+        "tea",
+    }
+)
+_DESSERT_DISH_RE = re.compile(
+    r"\b(?:rasmalai|gulab\s+jamun|brownie|cake|ice\s+cream|kheer|halwa|rabri|laddu|barfi|pastry)\b",
+    re.IGNORECASE,
+)
+
+
+def _should_exclude_desserts_for_meal(query: str | None, cuisine: str | None) -> bool:
+    """Exclude Desserts/Beverages when the user asks for a meal without mentioning sweets."""
+    if cuisine and cuisine.strip().lower() in ("desserts", "beverages"):
+        return False
+    if not query or not query.strip():
+        return False
+    tokens = set(re.findall(r"[a-z0-9]+", query.lower()))
+    has_meal_word = bool(tokens & _MEAL_QUERY_KEYWORDS)
+    has_sweet_word = bool(tokens & _SWEET_OR_DRINK_KEYWORDS)
+    return has_meal_word and not has_sweet_word
+
+
+_PRICE_PHRASE_RE = re.compile(
+    r"(?:\b(?:under|below|within|max|upto|up\s+to|less\s+than)\s*(?:₹|rs\.?|inr)?\s*\d{2,5}\b|"
+    r"(?:₹|rs\.?|inr)\s*\d{2,5}\b|"
+    r"\b\d{2,5}\s*ke\s+andar\b)",
+    re.IGNORECASE,
+)
+
+
 def _tokenize_search_query(query: str | None) -> tuple[list[str], bool]:
-    """Return (meaningful_tokens, mentions_jain) after stripping filler/meal-time words."""
+    """Return (meaningful_tokens, mentions_jain) after stripping prices and filler words."""
     if not query or not query.strip():
         return [], False
-    raw_tokens = re.findall(r"[a-z0-9]+", query.lower())
+    cleaned = _PRICE_PHRASE_RE.sub(" ", query.lower())
+    raw_tokens = re.findall(r"[a-z0-9]+", cleaned)
     mentions_jain = "jain" in raw_tokens
     meaningful = [tok for tok in raw_tokens if tok not in _SEARCH_STOPWORDS]
     return meaningful, mentions_jain
@@ -258,11 +323,13 @@ async def search_restaurants_with_meta(
     restaurants = list((await session.scalars(stmt)).all())
     meaningful_tokens, mentions_jain = _tokenize_search_query(query)
     enforce_jain = jain_only or profile.diet == "jain" or mentions_jain
+    exclude_desserts = _should_exclude_desserts_for_meal(query, cuisine)
 
     hidden_allergen = 0
     hidden_diet = 0
     hidden_closed = 0
     hidden_budget = 0
+    out_of_range_count = 0
     security_events: list[dict[str, Any]] = []
     results: list[RestaurantSummaryResponse] = []
 
@@ -271,14 +338,22 @@ async def search_restaurants_with_meta(
             hidden_closed += len(restaurant.dishes)
             continue
 
+        if exclude_desserts and restaurant.cuisine.strip().lower() in ("desserts", "beverages"):
+            continue
+
         distance_km = round(
             haversine_km(profile.lat, profile.lng, restaurant.lat, restaurant.lng), 2
         )
+        if distance_km > MAX_DELIVERY_DISTANCE_KM:
+            out_of_range_count += 1
+            continue
         rest_haystack = f"{restaurant.name} {restaurant.cuisine}".lower()
         rest_matches = bool(meaningful_tokens and _matches_tokens(meaningful_tokens, rest_haystack))
 
         matched_dishes: list[DishResponse] = []
         for dish in restaurant.dishes:
+            if exclude_desserts and _DESSERT_DISH_RE.search(dish.name):
+                continue
             safety = evaluate_dish_safety(
                 profile_diet=profile.diet,
                 profile_allergens=profile.allergens,
@@ -314,6 +389,8 @@ async def search_restaurants_with_meta(
             _dist, eta = compute_dish_eta(
                 profile.lat, profile.lng, restaurant.lat, restaurant.lng, dish.prep_minutes
             )
+            if eta > MAX_DELIVERY_ETA_MIN:
+                continue
             if max_eta_minutes is not None and eta > max_eta_minutes:
                 continue
             matched_dishes.append(_dish_to_response(dish, eta))
@@ -351,6 +428,13 @@ async def search_restaurants_with_meta(
         )
 
     results.sort(key=lambda r: (-r.rating, r.min_eta_minutes or 999, r.distance_km))
+    notice: str | None = None
+    if not results and out_of_range_count > 0:
+        notice = (
+            f"No restaurants in {target_city} are within {MAX_DELIVERY_DISTANCE_KM:.0f} km / "
+            f"{MAX_DELIVERY_ETA_MIN} min of your saved coordinates. Re-save your city in "
+            "Profile to re-center your delivery pin."
+        )
     return SearchResultBundle(
         restaurants=results[: max(1, min(limit, 25))],
         hidden_counts=HiddenCounts(
@@ -360,6 +444,7 @@ async def search_restaurants_with_meta(
             budget=hidden_budget,
         ),
         security_events=security_events,
+        serviceability_notice=notice,
     )
 
 

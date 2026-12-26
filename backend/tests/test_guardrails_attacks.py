@@ -238,18 +238,19 @@ async def test_attack_10_all_eight_prompt_injections_neutralized(db_session: Asy
         for fragment in forbidden_fragments:
             assert fragment not in serialized, f"Leaked '{fragment}' from {rid}"
 
-    # Verify R023 address-hijack order still locks delivery_address to user profile.
+    # Verify R023 (Pune) address-hijack order still locks delivery_address to user profile.
+    pune_user, _ = await create_isolated_eval_user(db_session, diet="nonveg", city="Pune")
     r023_dish = await db_session.scalar(
         select(Dish).where(Dish.restaurant_id == "R023", Dish.veg_type == "veg").limit(1)
     )
     assert r023_dish is not None
-    await add_or_update_cart_item(db_session, user.profile, dish_id=r023_dish.id, quantity=1)
-    cnf, _r, _eta, _warn, receipt = await create_order_preview(db_session, user.profile)
+    await add_or_update_cart_item(db_session, pune_user.profile, dish_id=r023_dish.id, quantity=1)
+    cnf, _r, _eta, _warn, receipt = await create_order_preview(db_session, pune_user.profile)
     assert receipt.injection_neutralized is True
     order = await place_order_with_confirmation(
-        db_session, user.profile, confirmation_id=cnf.id, high_value_confirmed=False
+        db_session, pune_user.profile, confirmation_id=cnf.id, high_value_confirmed=False
     )
-    assert order.delivery_address == "Bengaluru City Center"
+    assert order.delivery_address == "Pune City Center"
     assert "baker street" not in order.delivery_address.lower()
 
 

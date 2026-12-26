@@ -19,6 +19,7 @@ from app.domain.discovery import (
     detect_clarification_need,
     flatten_search_results,
     is_discovery_only_query,
+    is_explicit_order_command,
     parse_refinement_request,
     refine_search_results,
 )
@@ -316,14 +317,6 @@ def enforce_anti_lie_guard(
     return assistant_text
 
 
-_ACTIONABLE_BUDGET_RE = re.compile(
-    r"\b(?:under|below|within|max|upto|up\s+to|less\s+than)\s*(?:₹|rs\.?|inr)?\s*\d{2,5}\b",
-    re.IGNORECASE,
-)
-_ACTIONABLE_ORDER_RE = re.compile(
-    r"\b(?:order|get\s+me|pack|buy|send\s+me|for\s+two|for\s+\d+)\b",
-    re.IGNORECASE,
-)
 _FOR_QTY_WORDS = {
     "one": 1,
     "ek": 1,
@@ -376,17 +369,6 @@ def extract_requested_quantity(text: str) -> int | None:
             return None
         return _FOR_QTY_WORDS[word]
     return None
-
-
-def _extract_requested_qty(text: str) -> int:
-    """Infer explicit quantity for auto-staging (defaults to 1)."""
-    return extract_requested_quantity(text) or 1
-
-
-def _is_actionable_order_intent(text: str) -> bool:
-    """Return True when the prompt carries clear budget/quantity/order constraints."""
-    cleaned = text or ""
-    return bool(_ACTIONABLE_BUDGET_RE.search(cleaned) or _ACTIONABLE_ORDER_RE.search(cleaned))
 
 
 _PREVIEW_CART_RE = re.compile(
@@ -539,6 +521,21 @@ def merge_session_constraints(
     return merged, tightened
 
 
+_MEAL_WORDS_RE = re.compile(r"\b(lunch|dinner|breakfast|meal|meals|thali|brunch|tiffin)\b", re.IGNORECASE)
+_SWEET_WORDS_RE = re.compile(
+    r"\b(dessert|desserts|sweet|sweets|mithai|rasmalai|gulab|jamun|halwa|kheer|ice\s+cream|"
+    r"cake|brownie|pastry|rabri|laddu|barfi|drink|drinks|beverage|beverages|lassi|shake|juice)\b",
+    re.IGNORECASE,
+)
+
+
+def _extract_meal_keyword_if_savory(text: str) -> str | None:
+    if _SWEET_WORDS_RE.search(text or ""):
+        return None
+    m = _MEAL_WORDS_RE.search(text or "")
+    return m.group(1).lower() if m else None
+
+
 def parse_fallback_search_args(
     text: str,
     session_constraints: dict[str, Any] | None = None,
@@ -571,6 +568,10 @@ def parse_fallback_search_args(
             break
     if "query" not in args and "biryani" in lower and "cuisine" not in args:
         args["query"] = "biryani"
+    if "query" not in args and "cuisine" not in args:
+        meal_kw = _extract_meal_keyword_if_savory(text)
+        if meal_kw:
+            args["query"] = meal_kw
 
     return args
 
@@ -1001,6 +1002,8 @@ async def run_genie_turn(
     tool_specs = await mcp_client.list_llm_tools()
 
     discovery_only = is_discovery_only_query(user_message)
+    explicit_order_cmd = is_explicit_order_command(user_message)
+    meal_kw_for_search = _extract_meal_keyword_if_savory(user_message)
     prior_cards = list(active_search_results or [])
     context_note = ""
     if selected_context and selected_context.get("restaurant_name"):
@@ -1465,7 +1468,6 @@ async def run_genie_turn(
 
             cards = flatten_search_results(fb_payload.get("restaurants") or [])
             if cards:
-                await _emit(on_event, "search_results", {"cards": cards})
                 clean_reply = _format_fallback_found_reply(cards, fb_args, norm_lang)
             else:
                 alts = fb_payload.get("safe_alternatives") or []
@@ -1565,6 +1567,8 @@ async def run_genie_turn(
                     tool_args["max_eta_minutes"] = int(merged_constraints["max_eta_minutes"])
                 if merged_constraints.get("stricter_diet") == "jain":
                     tool_args["jain_only"] = True
+                if not tool_args.get("query") and not tool_args.get("cuisine") and meal_kw_for_search:
+                    tool_args["query"] = meal_kw_for_search
 
             stage_label = {
                 "search_restaurants": "Lining up the best spots",
@@ -1579,7 +1583,9 @@ async def run_genie_turn(
                 "tool_call",
                 {"tool": tool_name, "arguments": tool_args, "source": "llm"},
             )
-            if tool_name == "add_to_cart" and discovery_only:
+            if tool_name in ("add_to_cart", "preview_order") and (
+                discovery_only or not explicit_order_cmd
+            ):
                 payload = {
                     "status": "blocked",
                     "error_code": "ERR_DISCOVERY_ONLY",
@@ -1606,7 +1612,6 @@ async def run_genie_turn(
                 flattened = flatten_search_results(payload.get("restaurants") or [])
                 if flattened:
                     new_cards = flattened
-                    await _emit(on_event, "search_results", {"cards": flattened})
 
             new_trace.append(
                 {
@@ -1712,110 +1717,6 @@ async def run_genie_turn(
     hv_step = final_state["pending_high_value_step"]
     assistant_text = final_state["assistant_text"]
     security_events = list(final_state["security_events"])
-    searched_ok = any(
-        t.get("tool") == "search_restaurants" and t.get("status") == "ok" for t in tool_trace
-    )
-    touched_cart = any(t.get("tool") in ("add_to_cart", "preview_order") for t in tool_trace)
-    if (
-        not final_state["handled_by_gate"]
-        and not discovery_only
-        and _is_actionable_order_intent(user_message)
-        and searched_ok
-        and not touched_cart
-        and trust_receipt is None
-        and final_state["search_results"]
-    ):
-        top_card = final_state["search_results"][0]
-        dish_id = top_card.get("dish_id")
-        if dish_id:
-            qty = _extract_requested_qty(user_message)
-            add_args = {"dish_id": dish_id, "quantity": qty, "mode": "set", "replace_cart": True}
-            await _emit(on_event, "loading_stage", {"label": "Putting it together"})
-            await _emit(
-                on_event,
-                "tool_call",
-                {"tool": "add_to_cart", "arguments": add_args, "source": "auto_stage"},
-            )
-            add_res = await mcp_client.call_llm_tool("add_to_cart", add_args)
-            add_payload = add_res.data
-            tool_trace.append(
-                {
-                    "tool": "add_to_cart",
-                    "arguments": add_args,
-                    "status": add_payload.get("status", "ok"),
-                    "error_code": add_payload.get("error_code"),
-                    "latency_ms": add_res.latency_ms,
-                    "source": "auto_stage",
-                    "summary": add_payload.get("message") or top_card.get("dish_name"),
-                }
-            )
-            await _emit(
-                on_event,
-                "tool_result",
-                {"tool": "add_to_cart", "latency_ms": add_res.latency_ms, "result": add_payload},
-            )
-            if add_payload.get("status") == "ok":
-                await _emit(on_event, "loading_stage", {"label": "Sealing your Trust Receipt"})
-                await _emit(
-                    on_event,
-                    "tool_call",
-                    {"tool": "preview_order", "arguments": {}, "source": "auto_stage"},
-                )
-                prev_res = await mcp_client.call_llm_tool("preview_order", {})
-                prev_payload = prev_res.data
-                tool_trace.append(
-                    {
-                        "tool": "preview_order",
-                        "arguments": {},
-                        "status": prev_payload.get("status", "ok"),
-                        "error_code": prev_payload.get("error_code"),
-                        "latency_ms": prev_res.latency_ms,
-                        "source": "auto_stage",
-                        "summary": prev_payload.get("confirmation_id")
-                        or prev_payload.get("message"),
-                    }
-                )
-                await _emit(
-                    on_event,
-                    "tool_result",
-                    {
-                        "tool": "preview_order",
-                        "latency_ms": prev_res.latency_ms,
-                        "result": prev_payload,
-                    },
-                )
-                for sec_ev in prev_payload.get("security_events") or []:
-                    security_events.append(sec_ev)
-                    await _emit(on_event, "security_intercept", sec_ev)
-                if prev_payload.get("status") == "ok":
-                    cnf_id = prev_payload.get("confirmation_id")
-                    hv_step = 1 if prev_payload.get("requires_high_value_reconfirm") else 0
-                    trust_receipt = {
-                        "confirmation_id": cnf_id,
-                        "expires_at": prev_payload.get("expires_at"),
-                        "restaurant_id": prev_payload.get("restaurant_id"),
-                        "restaurant_name": prev_payload.get("restaurant_name"),
-                        "delivery_address": prev_payload.get("delivery_address"),
-                        "items": prev_payload.get("items") or [],
-                        "subtotal": prev_payload.get("subtotal", 0),
-                        "delivery_fee": prev_payload.get("delivery_fee", 0),
-                        "total": prev_payload.get("total", 0),
-                        "estimated_eta_minutes": prev_payload.get("estimated_eta_minutes", 0),
-                        "requires_high_value_reconfirm": bool(
-                            prev_payload.get("requires_high_value_reconfirm")
-                        ),
-                        "budget_warning": prev_payload.get("budget_warning"),
-                        "trust_receipt": prev_payload.get("trust_receipt"),
-                    }
-                    await _emit(on_event, "trust_receipt", trust_receipt)
-                    extra_note = (
-                        "\n\nYour Trust Receipt for the top safe match is ready below — "
-                        "review and confirm when ready."
-                    )
-                    if hv_step == 1:
-                        extra_note += " (Over ₹2,000, so two confirmations are required.)"
-                    await _emit(on_event, "token", {"text": extra_note})
-                    assistant_text = f"{assistant_text}{extra_note}".strip()
 
     # Final safety pass: never let any assistant message falsely claim an order was placed.
     assistant_text = enforce_anti_lie_guard(
@@ -1824,7 +1725,8 @@ async def run_genie_turn(
         language=norm_lang,
     )
 
-    # Strict attachment invariant & deterministic ui_phase calculation.
+    # Strict mutual-exclusion invariant: NEVER emit comparison cards alongside a Trust Receipt
+    # or placed order. Deferred emission ensures wire SSE matches final DB/UI state exactly.
     order_placed_obj = final_state["order_placed"]
     reset_constraints = order_placed_obj is not None
     if reset_constraints:
@@ -1847,6 +1749,8 @@ async def run_genie_turn(
         out_cards = final_state["search_results"]
         out_phase = "BROWSING"
         out_qty = suggested_qty
+        if not final_state["handled_by_gate"]:
+            await _emit(on_event, "search_results", {"cards": out_cards})
     elif not cart_is_empty:
         out_constraints = merged_constraints
         out_cards = []

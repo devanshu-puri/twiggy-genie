@@ -81,7 +81,8 @@ async def test_light_jain_lunch_search_returns_open_safe_jain_dishes() -> None:
         # Verify expected Jain-friendly classics appear when available
         assert any(rest.name == "Chaat Hub 1" for rest in results) or len(all_dish_names) >= 3
 
-        # Also verify explicit jain_only=True with empty query works identically
+        # Meal query ("light jain lunch") excludes Desserts/Beverages; empty query includes them.
+        assert all(r.cuisine.lower() not in ("desserts", "beverages") for r in results)
         explicit = await search_restaurants(
             session,
             profile,
@@ -89,7 +90,7 @@ async def test_light_jain_lunch_search_returns_open_safe_jain_dishes() -> None:
             max_price=350,
             limit=10,
         )
-        assert len(explicit) == len(results)
+        assert len(explicit) >= len(results)
         assert all(
             d.jain_friendly and d.price <= 350
             for r in explicit

@@ -8,6 +8,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   X,
+  XCircle,
 } from "lucide-react";
 import { useTranslatedTexts } from "../hooks/useTranslatedTexts";
 import type { Order, TrustReceiptPayload } from "../lib/api";
@@ -110,6 +111,11 @@ export default function TrustReceiptCard({
   ];
   const { tr } = useTranslatedTexts(dynamicTexts, language, authToken);
   const needsSecondConfirm = receipt.requires_high_value_reconfirm && highValueStep >= 2;
+  const outOfDeliveryRange = Boolean(
+    receipt.trust_receipt?.checks?.some(
+      (c) => !c.passed && /out of delivery range/i.test(c.name),
+    ),
+  );
   const isExpired =
     receipt.expires_at && !Number.isNaN(new Date(receipt.expires_at).getTime())
       ? new Date(receipt.expires_at).getTime() <= Date.now()
@@ -221,19 +227,28 @@ export default function TrustReceiptCard({
               {trReceiptLabel("CHECKS", language)}
             </p>
             <ul className="space-y-1 text-[10.5px] leading-snug">
-              {receipt.trust_receipt.checks.map((check) => (
-                <li key={check.name} className="flex items-start gap-1.5">
-                  {check.passed ? (
-                    <CheckCircle2 className="mt-0.5 h-3 w-3 shrink-0 text-emerald-700" />
-                  ) : (
-                    <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0 text-amber-700" />
-                  )}
-                  <span className="min-w-0 break-words text-[#2d2b26]">
-                    <span className="font-semibold">{trCheckName(check.name, language)}:</span>{" "}
-                    {tr(check.detail)}
-                  </span>
-                </li>
-              ))}
+              {receipt.trust_receipt.checks.map((check) => {
+                const isHardFail = !check.passed && /out of delivery range/i.test(check.name);
+                return (
+                  <li key={check.name} className="flex items-start gap-1.5">
+                    {check.passed ? (
+                      <CheckCircle2 className="mt-0.5 h-3 w-3 shrink-0 text-emerald-700" />
+                    ) : isHardFail ? (
+                      <XCircle className="mt-0.5 h-3 w-3 shrink-0 text-red-700" />
+                    ) : (
+                      <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0 text-amber-700" />
+                    )}
+                    <span
+                      className={`min-w-0 break-words ${
+                        isHardFail ? "font-medium text-red-800" : "text-[#2d2b26]"
+                      }`}
+                    >
+                      <span className="font-semibold">{trCheckName(check.name, language)}:</span>{" "}
+                      {tr(check.detail)}
+                    </span>
+                  </li>
+                );
+              })}
             </ul>
           </div>
         ) : null}
@@ -256,7 +271,7 @@ export default function TrustReceiptCard({
               <LiquidGlassButton
                 shape="pill"
                 variant="light-brand"
-                disabled={busy}
+                disabled={busy || outOfDeliveryRange}
                 onClick={() => onConfirm(receipt.confirmation_id)}
                 className="flex-1"
               >

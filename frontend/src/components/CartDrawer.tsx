@@ -258,7 +258,9 @@ export default function CartDrawer({
               </div>
             )}
 
-            {activeOrder ? (
+            {activeOrder &&
+            activeOrder.status !== "CANCELLED" &&
+            !(activeOrder.status === "DELIVERED" && cart.items.length > 0) ? (
               <div className="mt-4 border-t border-white/[0.08] pt-4">
                 <div className="flex items-center justify-between pb-2">
                   <h3 className="text-xs font-semibold tracking-tight text-white">
