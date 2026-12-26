@@ -964,7 +964,7 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
     ) : null;
 
   return (
-    <div className="flex h-dvh flex-col overflow-hidden bg-transparent">
+    <div className="fixed inset-0 z-10 flex h-dvh flex-col overflow-hidden overscroll-none bg-transparent">
       <OrderConfirmCelebration orderId={celebrationOrderId} />
       <AppHeader
         activeRoute="genie"
@@ -982,11 +982,11 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
       />
 
       {/* Mobile-only slim 1-line weather & diet context pill */}
-      <div className="flex shrink-0 items-center justify-center px-4 pb-2 lg:hidden">
+      <div className="flex shrink-0 items-center justify-center px-3 pb-1.5 lg:hidden">
         <button
           type="button"
           onClick={() => setShowProfile(true)}
-          className="inline-flex max-w-full cursor-pointer items-center gap-1.5 truncate rounded-full border border-white/[0.08] bg-white/[0.04] px-3 py-1 text-[11px] text-white/75 backdrop-blur-xl transition hover:border-[#FC8019]/40"
+          className="inline-flex max-w-full cursor-pointer items-center gap-1.5 truncate rounded-full border border-white/[0.08] bg-white/[0.04] px-2.5 py-1 text-[10.5px] text-white/75 backdrop-blur-xl transition hover:border-[#FC8019]/40"
         >
           <CloudSun className="h-3 w-3 shrink-0 text-[#FC8019]" />
           <span className="truncate">
@@ -1003,7 +1003,7 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
       </div>
 
       {/* Desktop Main Grid (flex-1 min-h-0 locked cleanly to viewport) */}
-      <div className="grid min-h-0 flex-1 grid-cols-1 gap-5 px-4 pb-4 lg:grid-cols-[minmax(0,1fr)_380px] lg:px-6 xl:grid-cols-[minmax(0,1fr)_400px]">
+      <div className="grid min-h-0 flex-1 grid-cols-1 gap-5 px-2.5 pb-0 lg:grid-cols-[minmax(0,1fr)_380px] lg:px-6 lg:pb-4 xl:grid-cols-[minmax(0,1fr)_400px]">
         <div className="flex min-h-0 min-w-0 flex-col">
           <ChatPanel
             authToken={auth.token}

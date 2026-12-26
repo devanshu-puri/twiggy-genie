@@ -569,11 +569,15 @@ export default function ChatPanel({
   };
 
   return (
-    <section className="flex h-full min-h-0 flex-col">
+    <section className="relative flex h-full min-h-0 flex-col overflow-hidden">
       {messages.length >= 1 || sessions.length > 0 ? (
-        <div className="relative z-30 mx-auto w-full max-w-3xl shrink-0 px-1 pb-1 sm:px-2">
-          <div className="flex items-center justify-between gap-2 rounded-full border border-white/[0.08] bg-white/[0.04] px-2.5 py-1.5 backdrop-blur-xl">
-            <div className="flex items-center gap-1">
+        <div
+          className={`relative z-30 mx-auto shrink-0 px-1 pb-1 sm:px-2 ${
+            messages.length >= 1 ? "w-full max-w-3xl" : "w-fit max-w-full"
+          }`}
+        >
+          <div className="flex items-center justify-between gap-1.5 rounded-full border border-white/[0.08] bg-white/[0.04] px-2 py-1 backdrop-blur-xl sm:gap-2 sm:px-2.5 sm:py-1.5">
+            <div className="flex min-w-0 items-center gap-0.5 sm:gap-1">
               {messages.length >= 1 ? (
                 <button
                   type="button"
@@ -582,9 +586,9 @@ export default function ChatPanel({
                     setHistoryOpen(false);
                     onResetChat?.();
                   }}
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium text-white/85 transition hover:bg-white/[0.08] hover:text-white"
+                  className="inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-full px-2 py-1 text-[11px] font-medium text-white/85 transition hover:bg-white/[0.08] hover:text-white sm:gap-1.5 sm:px-2.5 sm:text-xs"
                 >
-                  <ArrowLeft className="h-3.5 w-3.5 text-[#FC8019]" />
+                  <ArrowLeft className="h-3.5 w-3.5 shrink-0 text-[#FC8019]" />
                   {t.newChat}
                 </button>
               ) : null}
@@ -595,9 +599,9 @@ export default function ChatPanel({
                   type="button"
                   onClick={openHistoryPopover}
                   aria-expanded={historyOpen}
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium text-white/75 transition hover:bg-white/[0.08] hover:text-white"
+                  className="inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-full px-2 py-1 text-[11px] font-medium text-white/75 transition hover:bg-white/[0.08] hover:text-white sm:gap-1.5 sm:px-2.5 sm:text-xs"
                 >
-                  <History className="h-3.5 w-3.5 text-[#FFB088]" />
+                  <History className="h-3.5 w-3.5 shrink-0 text-[#FFB088]" />
                   <span>{t.history}</span>
                   <span className="rounded-full bg-white/[0.07] px-1.5 font-mono text-[10px] tabular-nums text-white/60">
                     {sessions.length}
@@ -611,12 +615,12 @@ export default function ChatPanel({
                 ref={ideasBtnRef}
                 type="button"
                 onClick={openIdeasPopover}
-                className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-white/[0.08] bg-white/[0.04] px-2.5 py-1 text-xs font-medium text-white/80 transition hover:border-[#FC8019]/40 hover:text-white"
+                className="inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border border-white/[0.08] bg-white/[0.04] px-2 py-1 text-[11px] font-medium text-white/80 transition hover:border-[#FC8019]/40 hover:text-white sm:px-2.5 sm:text-xs"
                 aria-expanded={ideasOpen}
               >
                 {t.quickIdeas}
                 <ChevronDown
-                  className={`h-3 w-3 transition-transform duration-150 ${
+                  className={`h-3 w-3 shrink-0 transition-transform duration-150 ${
                     ideasOpen ? "rotate-180" : ""
                   }`}
                 />
@@ -755,15 +759,19 @@ export default function ChatPanel({
           )
         : null}
 
-      <div className="relative z-10 flex-1 overflow-y-auto px-1 py-4 sm:px-2 sm:py-5">
-        <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col gap-4">
+      <div
+        className={`relative z-10 min-h-0 flex-1 overflow-y-auto overscroll-contain touch-pan-y px-1 pt-2 sm:px-2 sm:pt-4 ${
+          selectedContext ? "pb-48 sm:pb-44" : "pb-32 sm:pb-28"
+        }`}
+      >
+        <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col gap-3 sm:gap-4">
           {messages.length === 0 ? (
-            <div className="my-auto flex flex-col items-center justify-center px-2 text-center">
-              <div className="mb-5">
+            <div className="my-auto flex flex-col items-center justify-center px-1 text-center">
+              <div className="mb-3.5 sm:mb-5">
                 <HeroDotMatrixIcon />
               </div>
 
-              <h1 className="text-3xl font-extrabold tracking-tight text-white sm:text-5xl">
+              <h1 className="text-[26px] font-extrabold leading-[1.15] tracking-tight text-white sm:text-5xl">
                 {langOpt.greetingBefore}{" "}
                 <span className="bg-gradient-to-r from-[#FFD1B3] via-[#FC8019] to-[#FF5200] bg-clip-text text-transparent">
                   {firstName}
@@ -771,26 +779,26 @@ export default function ChatPanel({
                 {langOpt.greetingAfter}
               </h1>
 
-              <div className="mt-7 flex w-full max-w-2xl flex-col gap-2.5 overflow-hidden [mask-image:linear-gradient(to_right,transparent,black_14%,black_86%,transparent)]">
-                <div className="marquee-track-row1 flex w-max gap-2.5">
+              <div className="mt-5 flex w-full max-w-2xl flex-col gap-2 overflow-hidden [mask-image:linear-gradient(to_right,transparent,black_12%,black_88%,transparent)] sm:mt-7 sm:gap-2.5">
+                <div className="marquee-track-row1 flex w-max gap-2 sm:gap-2.5">
                   {[...activeRow1, ...activeRow1].map((prompt, idx) => (
                     <button
                       key={`r1-${userCity}-${idx}`}
                       type="button"
                       onClick={() => onSend(prompt)}
-                      className="shrink-0 cursor-pointer whitespace-nowrap rounded-full border border-white/[0.07] bg-white/[0.06] px-4 py-2 text-sm text-white/80 transition hover:border-[#FC8019]/40 hover:bg-white/[0.11] hover:text-white"
+                      className="shrink-0 cursor-pointer whitespace-nowrap rounded-full border border-white/[0.07] bg-white/[0.06] px-3 py-1.5 text-xs text-white/80 transition hover:border-[#FC8019]/40 hover:bg-white/[0.11] hover:text-white sm:px-4 sm:py-2 sm:text-sm"
                     >
                       {prompt}
                     </button>
                   ))}
                 </div>
-                <div className="marquee-track-row2 flex w-max gap-2.5">
+                <div className="marquee-track-row2 flex w-max gap-2 sm:gap-2.5">
                   {[...activeRow2, ...activeRow2].map((prompt, idx) => (
                     <button
                       key={`r2-${userCity}-${idx}`}
                       type="button"
                       onClick={() => onSend(prompt)}
-                      className="shrink-0 cursor-pointer whitespace-nowrap rounded-full border border-white/[0.07] bg-white/[0.06] px-4 py-2 text-sm text-white/80 transition hover:border-[#FC8019]/40 hover:bg-white/[0.11] hover:text-white"
+                      className="shrink-0 cursor-pointer whitespace-nowrap rounded-full border border-white/[0.07] bg-white/[0.06] px-3 py-1.5 text-xs text-white/80 transition hover:border-[#FC8019]/40 hover:bg-white/[0.11] hover:text-white sm:px-4 sm:py-2 sm:text-sm"
                     >
                       {prompt}
                     </button>
@@ -1145,66 +1153,68 @@ export default function ChatPanel({
         </div>
       </div>
 
-      {selectedContext ? (
-        <div className="mx-auto w-full max-w-3xl px-1 pt-2 sm:px-2">
-          <div className="rounded-2xl border border-white/[0.08] bg-white/[0.04] px-3.5 py-2.5 backdrop-blur-xl">
-            <div className="mb-2 flex items-center justify-between gap-2">
-              <span className="truncate text-xs font-medium text-[#FFB088]">
-                Asking about <strong className="text-white">{selectedContext.restaurant_name}</strong>
-                {selectedContext.dish_name ? ` · ${selectedContext.dish_name}` : ""}
-              </span>
-              <button
-                type="button"
-                onClick={onClearContext}
-                className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border border-white/12 bg-white/5 px-2 py-0.5 text-[11px] text-[var(--text-muted)] hover:text-white"
-                aria-label="Clear focused restaurant"
-              >
-                <X className="h-3 w-3" />
-                Clear
-              </button>
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              {CONTEXT_FOLLOW_UP_CHIPS.map((chip) => (
+      {/* Floating Swiggy-style frosted composer with seamless bottom fade (no hard black band) */}
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-[#06070A] via-[#06070A]/75 to-transparent px-1 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-8 sm:px-2 lg:pb-1">
+        {selectedContext ? (
+          <div className="pointer-events-auto mx-auto mb-2 w-full max-w-3xl">
+            <div className="rounded-2xl border border-white/[0.08] bg-[#14151b]/75 px-3 py-2 backdrop-blur-2xl">
+              <div className="mb-1.5 flex items-center justify-between gap-2">
+                <span className="truncate text-[11px] font-medium text-[#FFB088] sm:text-xs">
+                  Asking about <strong className="text-white">{selectedContext.restaurant_name}</strong>
+                  {selectedContext.dish_name ? ` · ${selectedContext.dish_name}` : ""}
+                </span>
                 <button
-                  key={chip}
                   type="button"
-                  disabled={streaming}
-                  onClick={() => onSend(chip)}
-                  className="cursor-pointer rounded-full border border-white/12 bg-white/5 px-2.5 py-1 text-[11px] text-[var(--text-primary)] transition hover:border-[#FC8019]/40 hover:bg-[#FC8019]/12 disabled:opacity-50"
+                  onClick={onClearContext}
+                  className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border border-white/12 bg-white/5 px-2 py-0.5 text-[10.5px] text-[var(--text-muted)] hover:text-white"
+                  aria-label="Clear focused restaurant"
                 >
-                  {chip}
+                  <X className="h-3 w-3" />
+                  Clear
                 </button>
-              ))}
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {CONTEXT_FOLLOW_UP_CHIPS.map((chip) => (
+                  <button
+                    key={chip}
+                    type="button"
+                    disabled={streaming}
+                    onClick={() => onSend(chip)}
+                    className="cursor-pointer rounded-full border border-white/12 bg-white/5 px-2.5 py-1 text-[11px] text-[var(--text-primary)] transition hover:border-[#FC8019]/40 hover:bg-[#FC8019]/12 disabled:opacity-50"
+                  >
+                    {chip}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
-        </div>
-      ) : null}
+        ) : null}
 
-      <div className="mx-auto w-full max-w-3xl shrink-0 px-1 pt-2 sm:px-2">
-        {mobileMiniCartBar}
+        <div className="pointer-events-auto mx-auto w-full max-w-3xl">
+          {mobileMiniCartBar}
 
-        <div className="flex items-center gap-2.5">
-          {onLanguageChange ? (
-            <LanguageWheelPicker
-              value={language}
-              onChange={(picked) => onLanguageChange(picked.id)}
-            />
-          ) : null}
+          <div className="flex items-center gap-2">
+            {onLanguageChange ? (
+              <LanguageWheelPicker
+                value={language}
+                onChange={(picked) => onLanguageChange(picked.id)}
+              />
+            ) : null}
 
-          <form
-            onSubmit={handleSubmit}
-            className="flex min-w-0 flex-1 items-center gap-2 rounded-full border border-white/[0.10] bg-[#090A0E]/85 py-2 pl-5 pr-2 shadow-2xl shadow-black/70 backdrop-blur-2xl transition focus-within:border-[#FC8019]/45"
-          >
-            <input
-              type="text"
-              value={draft}
-              onChange={(e) => {
-                setDraft(e.target.value);
-                if (voiceHint) setVoiceHint(null);
-              }}
-              placeholder={listening ? `${t.listening}...` : langOpt.placeholder}
-              className="min-w-0 flex-1 bg-transparent py-1.5 text-sm text-[var(--text-primary)] placeholder:text-[#6b7280] focus:outline-none"
-            />
+            <form
+              onSubmit={handleSubmit}
+              className="flex min-w-0 flex-1 items-center gap-1.5 rounded-full border border-white/[0.11] bg-[#16171d]/72 py-1.5 pl-4 pr-1.5 shadow-[0_12px_36px_rgba(0,0,0,0.65)] backdrop-blur-2xl transition focus-within:border-[#FC8019]/45 sm:gap-2 sm:py-2 sm:pl-5 sm:pr-2"
+            >
+              <input
+                type="text"
+                value={draft}
+                onChange={(e) => {
+                  setDraft(e.target.value);
+                  if (voiceHint) setVoiceHint(null);
+                }}
+                placeholder={listening ? `${t.listening}...` : langOpt.placeholder}
+                className="min-w-0 flex-1 bg-transparent py-1 text-[13.5px] text-[var(--text-primary)] placeholder:text-[#8b92a0] focus:outline-none sm:py-1.5 sm:text-sm"
+              />
 
             <button
               type="button"
@@ -1265,6 +1275,7 @@ export default function ChatPanel({
             )}
           </p>
         ) : null}
+        </div>
       </div>
     </section>
   );

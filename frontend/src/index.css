@@ -21,6 +21,7 @@
     color: var(--text-primary);
     font-family: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
     -webkit-font-smoothing: antialiased;
+    overscroll-behavior-y: none;
   }
 
   body {
@@ -28,6 +29,7 @@
     background-color: var(--bg-canvas);
     color: var(--text-primary);
     overflow-x: clip;
+    overscroll-behavior-y: none;
   }
 
   code,
