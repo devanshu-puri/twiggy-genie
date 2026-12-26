@@ -13,11 +13,11 @@ import {
 import { useTranslatedTexts } from "../hooks/useTranslatedTexts";
 import type { Order, TrustReceiptPayload } from "../lib/api";
 import { downloadEBillImage, ebillFromReceipt } from "../lib/ebill";
-import { trCheckName, trReceiptLabel } from "../lib/i18nEnums";
+import { trCheckName, trOrderStatus, trReceiptLabel } from "../lib/i18nEnums";
 import { useLanguage } from "../lib/LanguageContext";
 import LiquidGlassButton from "./LiquidGlassButton";
 
-export type ReceiptLifecycleState = "ACTIVE" | "PLACED" | "SUPERSEDED" | "EXPIRED";
+export type ReceiptLifecycleState = "ACTIVE" | "PLACED" | "CANCELLED" | "SUPERSEDED" | "EXPIRED";
 
 interface Props {
   receipt: TrustReceiptPayload;
@@ -138,7 +138,11 @@ export default function TrustReceiptCard({
       {/* Serrated thermal top edge */}
       <div className="h-2.5 w-full" style={SERRATED_TOP_STYLE} aria-hidden="true" />
       <div
-        className="h-[3px] w-full bg-gradient-to-r from-[#10B981] via-[#FC8019] to-[#FF5200]"
+        className={`h-[3px] w-full bg-gradient-to-r ${
+          effectiveState === "CANCELLED"
+            ? "from-red-600 via-red-500 to-rose-500"
+            : "from-[#10B981] via-[#FC8019] to-[#FF5200]"
+        }`}
         aria-hidden="true"
       />
 
@@ -328,6 +332,21 @@ export default function TrustReceiptCard({
                   {copied ? t.copied : t.copyText}
                 </button>
               </div>
+            </div>
+          ) : effectiveState === "CANCELLED" ? (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-red-600/35 bg-red-500/12 px-3 py-1.5 text-[11px] font-semibold text-red-700">
+                <XCircle className="h-3.5 w-3.5" />
+                {trOrderStatus("CANCELLED", language)}
+              </span>
+              <button
+                type="button"
+                onClick={() => void handleCopyText()}
+                className="inline-flex cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-[#3c3a34] hover:bg-black/5"
+              >
+                {copied ? <Check className="h-3 w-3 text-emerald-700" /> : <Copy className="h-3 w-3" />}
+                {copied ? t.copied : t.copyText}
+              </button>
             </div>
           ) : (
             <div className="flex items-center justify-between gap-2">

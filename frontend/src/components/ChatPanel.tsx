@@ -12,6 +12,7 @@ import {
   Trash2,
   Volume2,
   X,
+  XCircle,
 } from "lucide-react";
 import { getLanguageOption, type LanguageCode } from "../lib/i18n";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
@@ -823,6 +824,19 @@ export default function ChatPanel({
             const hasCards = Boolean(msg.searchResults && msg.searchResults.length > 0);
             const isLoadingBubble =
               msg.role === "assistant" && streaming && !msg.content && !hasCards;
+            const bubbleOrderId =
+              msg.orderId ?? msg.content.match(/\bord_[a-f0-9]{6,}\b/i)?.[0] ?? null;
+            const isCancelledConfirmationBubble =
+              msg.role === "assistant" &&
+              Boolean(
+                bubbleOrderId &&
+                  orders.some(
+                    (o) =>
+                      o.order_id.toLowerCase() === bubbleOrderId.toLowerCase() &&
+                      o.status === "CANCELLED",
+                  ),
+              ) &&
+              !/\b(cancelled|canceled)\b|रद्द|ரத்து|ರದ್ದಾಗಿದೆ|రద్దు/i.test(msg.content);
             return (
               <div
                 key={msg.id}
@@ -832,9 +846,17 @@ export default function ChatPanel({
                   className={`max-w-[92%] rounded-2xl px-4 py-2.5 text-sm sm:max-w-[85%] ${
                     msg.role === "user"
                       ? "bg-[#FC8019]/15 text-[var(--text-primary)] ring-1 ring-[#FC8019]/30 backdrop-blur-md"
-                      : "border border-white/[0.08] bg-white/[0.04] text-[var(--text-primary)] backdrop-blur-xl"
+                      : isCancelledConfirmationBubble
+                        ? "border border-red-400/25 bg-white/[0.03] text-[var(--text-primary)] opacity-75 backdrop-blur-xl"
+                        : "border border-white/[0.08] bg-white/[0.04] text-[var(--text-primary)] backdrop-blur-xl"
                   }`}
                 >
+                  {isCancelledConfirmationBubble ? (
+                    <span className="mb-1.5 inline-flex items-center gap-1 rounded-full border border-red-400/35 bg-red-500/12 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-red-200">
+                      <XCircle className="h-3 w-3" />
+                      {trOrderStatus("CANCELLED", language)}
+                    </span>
+                  ) : null}
                   {isTranslating ? (
                     <span className="mb-1 inline-flex items-center gap-1 rounded-full bg-[#FC8019]/15 px-2 py-0.5 text-[10px] font-medium text-[#FFD1B3]">
                       {t.translating}
@@ -928,6 +950,7 @@ export default function ChatPanel({
                       const receiptCnf = msg.trustReceipt.confirmation_id;
                       const matchedOrder =
                         orders.find((o) => o.confirmation_id === receiptCnf) ?? null;
+                      const isCancelled = matchedOrder?.status === "CANCELLED";
                       const isPlaced =
                         Boolean(matchedOrder) || placedConfirmationIds.includes(receiptCnf);
                       return (
@@ -936,11 +959,13 @@ export default function ChatPanel({
                           highValueStep={pendingHighValueStep}
                           isActive={pendingConfirmationId === receiptCnf}
                           receiptState={
-                            isPlaced
-                              ? "PLACED"
-                              : pendingConfirmationId === receiptCnf
-                                ? "ACTIVE"
-                                : "SUPERSEDED"
+                            isCancelled
+                              ? "CANCELLED"
+                              : isPlaced
+                                ? "PLACED"
+                                : pendingConfirmationId === receiptCnf
+                                  ? "ACTIVE"
+                                  : "SUPERSEDED"
                           }
                           matchedOrder={matchedOrder}
                           busy={confirmBusy || streaming}

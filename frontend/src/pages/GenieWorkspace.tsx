@@ -876,9 +876,44 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
   const handleCancelOrder = async (orderId: string) => {
     setCartBusy(true);
     try {
-      await cancelOrderById(auth.token, orderId);
+      const cancelledOrder = await cancelOrderById(auth.token, orderId);
       dismissOrderFromTracker(orderId);
+      setActiveChatOrderId((cur) => (cur === orderId ? null : cur));
+      setOrders((prev) =>
+        prev.some((o) => o.order_id === orderId)
+          ? prev.map((o) => (o.order_id === orderId ? cancelledOrder : o))
+          : [cancelledOrder, ...prev],
+      );
+      setUiPhase(
+        pendingConfirmationId
+          ? "AWAITING_CONFIRM"
+          : cart.items.length > 0
+            ? "CART_READY"
+            : "IDLE",
+      );
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `cancel-${Date.now()}`,
+          role: "assistant",
+          content: `Order **${cancelledOrder.order_id}** at **${cancelledOrder.restaurant_name}** (₹${cancelledOrder.total}) has been **cancelled**.`,
+          orderId: cancelledOrder.order_id,
+        },
+      ]);
       await refreshCartAndOrders();
+    } catch (err) {
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `cancel-err-${Date.now()}`,
+          role: "assistant",
+          content:
+            err instanceof Error
+              ? `Could not cancel order: ${err.message}`
+              : "Could not cancel this order right now.",
+          isError: true,
+        },
+      ]);
     } finally {
       setCartBusy(false);
     }
