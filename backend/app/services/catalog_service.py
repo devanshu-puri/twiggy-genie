@@ -11,6 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.domain.constants import normalize_city
 from app.domain.eta import compute_dish_eta, haversine_km
 from app.domain.policy import (
     HiddenCounts,
@@ -243,7 +244,11 @@ async def search_restaurants_with_meta(
 ) -> SearchResultBundle:
     """Search restaurants using the single Policy Engine and return transparency metadata."""
     stmt = select(Restaurant).options(selectinload(Restaurant.dishes))
-    target_city = city.strip() if city and city.strip() else profile.city
+    raw_city = city.strip() if city and city.strip() else profile.city
+    try:
+        target_city = normalize_city(raw_city)
+    except ValueError:
+        target_city = raw_city
     stmt = stmt.where(Restaurant.city.ilike(target_city))
     if cuisine and cuisine.strip():
         stmt = stmt.where(Restaurant.cuisine.ilike(f"%{cuisine.strip()}%"))

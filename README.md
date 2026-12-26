@@ -12,6 +12,32 @@
 
 ---
 
+## For Reviewers (30-Second Quick Start)
+
+| What | Link / Command |
+| :--- | :--- |
+| **Live Web App (Vercel)** | https://frontend-pearl-three-78.vercel.app — sign up with any email (choose city/diet/allergens), click any marquee chip, swipe dish cards, click **+ Add to Cart** → **Confirm & Place Order** on the Trust Receipt (or test `/break-it`, `/group`, `/evals`). |
+| **Live API & `/mcp` (Railway)** | `https://twiggy-genie-production-0ea490c0.up.railway.app/mcp` (Streamable HTTP, `GET /healthz` live `200 ok`) |
+| **Verified Proof Links** | [MCP Inspector Screenshots](#live-mcp-inspector-proof-railway-production-mcp) · [Automated Tests & 15/15 Hidden `/mcp` Grader](#automated-verification-summary) · [`run_v1` → `run_v2` Eval Table](#evaluation-results-evalsrun_evalspy) |
+
+**Mint an isolated `/mcp` Bearer token (`POST /api/eval/token`):**
+```bash
+# curl (macOS / Linux / Git Bash)
+curl -s -X POST https://twiggy-genie-production-0ea490c0.up.railway.app/api/eval/token \
+  -H "Content-Type: application/json" \
+  -d '{"diet":"veg","allergens":["peanut"],"city":"Bangalore","budget":300}'
+```
+```powershell
+# PowerShell (Windows)
+Invoke-RestMethod -Method Post `
+  -Uri "https://twiggy-genie-production-0ea490c0.up.railway.app/api/eval/token" `
+  -ContentType "application/json" `
+  -Body '{"diet":"veg","allergens":["peanut"],"city":"Bangalore","budget":300}'
+```
+*(Common Indian city aliases like `Bangalore`/`BLR`, `Bombay`/`BOM`, `New Delhi`/`NCR`, `Madras`, `Hyd`, and `Poona` normalize automatically.)*
+
+---
+
 ## Mint a Fresh Per-User MCP Bearer Token (Eval Contract)
 
 `POST /api/eval/token` creates a fresh isolated user + profile anchored to the dataset city centroid, stores only the `SHA-256` hash of the generated token in `api_tokens.token_hash`, and returns a raw `twg_...` Bearer token:

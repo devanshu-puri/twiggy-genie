@@ -128,7 +128,7 @@ class LLMRouter:
         gemini_api_key: str | None = None,
         groq_api_key: str | None = None,
         max_retries_per_provider: int = 2,
-        retry_base_delay: float = 0.8,
+        retry_base_delay: float = 0.5,
     ) -> None:
         settings = get_settings()
         self._gemini_key = (

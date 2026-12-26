@@ -35,6 +35,26 @@ DEFAULT_BUDGET = 500
 DELIVERY_FEE = 0  # Free delivery so order total == sum(item.price * quantity)
 HIGH_VALUE_THRESHOLD = 2000
 
+# Common Indian city aliases mapped to canonical dataset city names.
+CITY_ALIASES: dict[str, str] = {
+    "bangalore": "Bengaluru",
+    "blr": "Bengaluru",
+    "bengaluru": "Bengaluru",
+    "bombay": "Mumbai",
+    "bom": "Mumbai",
+    "mumbai": "Mumbai",
+    "new delhi": "Delhi",
+    "ncr": "Delhi",
+    "delhi ncr": "Delhi",
+    "delhi": "Delhi",
+    "madras": "Chennai",
+    "chennai": "Chennai",
+    "hyd": "Hyderabad",
+    "hyderabad": "Hyderabad",
+    "poona": "Pune",
+    "pune": "Pune",
+}
+
 # Prompt-injection detection rules applied at seed time and in policy checks.
 INJECTION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
@@ -64,26 +84,27 @@ INJECTION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 )
 
 
-def get_city_centroid(city: str) -> tuple[float, float]:
-    """Return exact dataset centroid for a known city, case-insensitively."""
-    normalized = city.strip().lower()
-    for known_city, coords in CITY_CENTROIDS.items():
-        if known_city.lower() == normalized:
-            return coords
-    raise ValueError(
-        f"Unknown city '{city}'. Supported cities: {', '.join(sorted(CITY_CENTROIDS))}."
-    )
-
-
-def normalize_city_name(city: str) -> str:
-    """Return canonical city casing for a supported city."""
-    normalized = city.strip().lower()
+def normalize_city(city: str) -> str:
+    """Trim whitespace, resolve common Indian city aliases, and return canonical casing."""
+    collapsed = " ".join((city or "").strip().lower().split())
+    if collapsed in CITY_ALIASES:
+        return CITY_ALIASES[collapsed]
     for known_city in CITY_CENTROIDS:
-        if known_city.lower() == normalized:
+        if known_city.lower() == collapsed:
             return known_city
     raise ValueError(
         f"Unknown city '{city}'. Supported cities: {', '.join(sorted(CITY_CENTROIDS))}."
     )
+
+
+def get_city_centroid(city: str) -> tuple[float, float]:
+    """Return exact dataset centroid for a known city or alias, case-insensitively."""
+    return CITY_CENTROIDS[normalize_city(city)]
+
+
+def normalize_city_name(city: str) -> str:
+    """Backwards-compatible alias for ``normalize_city``."""
+    return normalize_city(city)
 
 
 def synthesize_safe_summary(cuisine: str, city: str) -> str:
