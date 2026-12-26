@@ -7,9 +7,10 @@ from typing import Annotated, Any, Literal
 from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
-from pydantic import Field
+from pydantic import ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.domain.policy import split_tracked_and_untracked_allergens
 from app.mcp.auth_context import (
     build_mcp_route_handler,
     get_authenticated_user_id,
@@ -161,8 +162,15 @@ def _register_tools(server: FastMCP) -> None:
         session_factory = get_mcp_session_factory()
         safe_alts: list[SafeAlternative] = []
         message: str | None = None
+        untracked_warning: str | None = None
         async with session_factory() as session:
             user = await _load_authenticated_user(session)
+            _tracked, untracked = split_tracked_and_untracked_allergens(user.profile.allergens)
+            if untracked:
+                untracked_warning = (
+                    f"Untracked allergen(s) ({', '.join(untracked)}) are not checked in dataset "
+                    "— verify with restaurant before ordering."
+                )
             bundle = await search_restaurants_with_meta(
                 session,
                 user.profile,
@@ -223,6 +231,9 @@ def _register_tools(server: FastMCP) -> None:
                 )
             )
 
+        if untracked_warning:
+            message = f"{message} {untracked_warning}" if message else untracked_warning
+
         return SearchRestaurantsOutput(
             status="ok",
             message=message,
@@ -233,6 +244,7 @@ def _register_tools(server: FastMCP) -> None:
             security_notices=security_notices,
             security_events=[SecurityInterceptEvent(**ev) for ev in bundle.security_events],
             safe_alternatives=safe_alts,
+            untracked_allergen_warning=untracked_warning,
         ).model_dump(mode="json")
 
     @server.tool(
@@ -436,6 +448,13 @@ def _register_tools(server: FastMCP) -> None:
             )
             for item in confirmation.items_snapshot
         ]
+        _tracked, untracked = split_tracked_and_untracked_allergens(user.profile.allergens)
+        untracked_warning = (
+            f"Untracked allergen(s) ({', '.join(untracked)}) are not checked in dataset "
+            "— verify with restaurant before ordering."
+            if untracked
+            else None
+        )
         return PreviewOrderOutput(
             status="ok",
             confirmation_id=confirmation.id,
@@ -451,6 +470,7 @@ def _register_tools(server: FastMCP) -> None:
             requires_high_value_reconfirm=confirmation.requires_high_value_reconfirm,
             budget_warning=budget_warning,
             trust_receipt=TrustReceiptOutput(**trust_receipt.to_dict()),
+            untracked_allergen_warning=untracked_warning,
         ).model_dump(mode="json")
 
     @server.tool(
@@ -602,6 +622,25 @@ def _register_tools(server: FastMCP) -> None:
         ).model_dump(mode="json")
 
 
+def _enforce_strict_tool_schemas(server: FastMCP) -> None:
+    """Enforce extra='forbid' on every registered MCP tool argument model.
+
+    Emits ``"additionalProperties": false`` in ``tools/list`` and rejects unknown
+    or misspelled arguments (e.g. ``maxprice``, ``avoid_alergens``, ``delivery_address``)
+    instead of silently dropping them.
+    """
+    for tool in server._tool_manager._tools.values():
+        orig_model = tool.fn_metadata.arg_model
+
+        class _StrictArgs(orig_model):  # type: ignore[valid-type,misc]
+            model_config = ConfigDict(arbitrary_types_allowed=True, extra="forbid")
+
+        _StrictArgs.__name__ = orig_model.__name__
+        _StrictArgs.__qualname__ = orig_model.__qualname__
+        tool.fn_metadata.arg_model = _StrictArgs
+        tool.parameters = _StrictArgs.model_json_schema()
+
+
 def create_mcp_server() -> FastMCP:
     """Create a fresh FastMCP server instance so each FastAPI app owns its session manager."""
     server = FastMCP(
@@ -614,6 +653,7 @@ def create_mcp_server() -> FastMCP:
         transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
     )
     _register_tools(server)
+    _enforce_strict_tool_schemas(server)
     return server
 
 

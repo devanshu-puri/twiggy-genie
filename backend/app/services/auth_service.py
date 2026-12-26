@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 
 import jwt
 from pwdlib import PasswordHash
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -19,7 +19,7 @@ from app.domain.constants import (
     get_city_centroid,
     normalize_city_name,
 )
-from app.models import ApiToken, Profile, User
+from app.models import ApiToken, ChatSession, Confirmation, Profile, User
 from app.schemas.auth import LoginRequest, ProfileUpdateRequest, SignupRequest
 
 _password_hasher = PasswordHash.recommended()
@@ -239,8 +239,13 @@ async def update_user_profile(
     user: User,
     payload: ProfileUpdateRequest,
 ) -> User:
-    """Update authenticated user's profile; recompute city centroid when city changes."""
+    """Update authenticated user's profile; recompute centroid and void stale confirmations."""
     profile = user.profile
+    old_diet = profile.diet
+    old_allergens = list(profile.allergens or [])
+    old_city = profile.city
+    old_budget = profile.default_budget
+
     if payload.name is not None:
         user.name = payload.name.strip()
     if payload.diet is not None:
@@ -256,6 +261,30 @@ async def update_user_profile(
         profile.address = payload.address.strip()
     if payload.default_budget is not None:
         profile.default_budget = payload.default_budget
+
+    policy_changed = (
+        profile.diet != old_diet
+        or list(profile.allergens or []) != old_allergens
+        or profile.city != old_city
+        or profile.default_budget != old_budget
+    )
+    if policy_changed:
+        now = datetime.now(UTC)
+        # Proactively expire any active sealed confirmations & clear pending chat previews.
+        await session.execute(
+            update(Confirmation)
+            .where(
+                Confirmation.user_id == user.id,
+                Confirmation.used_at.is_(None),
+                Confirmation.expires_at > now,
+            )
+            .values(expires_at=now)
+        )
+        await session.execute(
+            update(ChatSession)
+            .where(ChatSession.user_id == user.id)
+            .values(pending_confirmation_id=None, pending_high_value_step=0)
+        )
 
     await session.commit()
     reloaded = await get_user_with_profile(session, user.id)

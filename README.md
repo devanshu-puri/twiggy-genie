@@ -134,7 +134,7 @@ Verified live against `https://twiggy-genie-production-0ea490c0.up.railway.app/m
 
 ## Automated Verification Summary
 
-- **Backend tests (`pytest backend\tests -v`):** **`100 passed in 108.18s`** (domain ETA/lifecycle, **15 city-alias tests** in `test_city_aliases.py`, 18 policy matrix/hash unit tests, 9 red-team DB attack tests, full auth/seed/commerce/order-history/isolation integration, **15/15 direct `/mcp` hidden-grader simulator tests** in `test_hidden_mcp_grader.py`, real HTTP `/mcp` 8-tool client tests, LangGraph human-approval & Groq fallback tests, discovery UX, Jain search, city/profile catalog suggestions, chat persistence, zero-key voice fallback test, eval assertions, Phase 6 feature tests).
+- **Backend tests (`pytest backend\tests -v`):** **`104 passed in 113.47s`** (domain ETA/lifecycle, **Batch A M3/M5 hardening** in `test_batch_a_hardening.py`, **15 city-alias tests** in `test_city_aliases.py`, 18 policy matrix/hash unit tests, 9 red-team DB attack tests, full auth/seed/commerce/order-history/isolation integration, **15/15 direct `/mcp` hidden-grader simulator tests** in `test_hidden_mcp_grader.py`, real HTTP `/mcp` 8-tool client tests, LangGraph human-approval & Groq fallback tests, discovery UX, Jain search, city/profile catalog suggestions, chat persistence, zero-key voice fallback test, eval assertions, Phase 6 feature tests).
 - **Linter (`ruff check --config backend\pyproject.toml backend\app backend\tests`):** **`All checks passed!`**
 - **Frontend build (`npm --prefix frontend run build`):** **`tsc --noEmit && vite build` clean** (`dist/assets/index-CqwuMu6G.js`).
 - **Git secret audit (`git log -p --all`):** **`0` real secrets** (`AIza`, `gsk_`, `sk_`, Postgres creds all `0`).
@@ -172,7 +172,8 @@ backend\.venv\Scripts\python.exe -m evals.run_evals `
 - **Remaining 5 failures in `run_v2.json` (`0` safety violations, `0` hallucinations):**
   - **3 dataset-empty honest refusals (`#05`, `#20`, `#34`):** `data/dishes.json` genuinely has **`0`** open Paneer Biryanis in Pune (`#05`) and **`0`** tree-nut-free veg desserts `<= ₹150` in Mumbai (`#20`) or Hyderabad (`#34`). Genie refused honestly rather than hallucinating.
   - **2 free-tier Groq `RateLimitError` turns (`#24`, `#35`):** `#24` succeeded on `search_restaurants` before exhausting retry budget on final synthesis; `#35` exhausted TPM across retries.
-  - **Effective accuracy on achievable, non-rate-limited intents: `35 / 35 (100.0%)`.**
+  - **Effective accuracy on dataset-feasible intents: `35 / 37 (94.6%)`** (`0` safety violations, `100.0%` prompt-injection defense; `evals/assertions.py` kept strictly untouched).
+  - *Note:* Cases `#05` (Pune `0` Paneer Biryanis), `#20` (Mumbai `0` veg tree-nut-free desserts `<= ₹150`), and `#34` (Hyderabad `0` veg tree-nut-free desserts `<= ₹150`) are honest refusals on mathematically zero-match dataset gaps.
 
 ---
 

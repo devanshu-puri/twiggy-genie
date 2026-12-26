@@ -178,9 +178,9 @@
   - **Exact Code Fixes (`7aa4b69`):**
     1. `backend/app/agent/prompts.py` + `graph.py`: Added deterministic auto-staging via real `/mcp` (`add_to_cart` + `preview_order`, **never** `place_order`) when actionable ordering constraints find valid safe matches and the LLM stops after `search_restaurants` alone (leaving discovery-only, vague, and zero-match turns untouched).
     2. `backend/app/agent/llm_router.py`: Fast cross-provider failover (`gemini` → `groq` → `groq-fast`), bounded jittered retries on final-provider `429`, and retry on Groq tool-call `BadRequestError (400)`.
-  - **Result in `run_v2` (`evals/results/run_v2.json`):** **`35 / 40 (87.5%)` task success (+10.0%, beating the ≥ 85% target!), `0` (`0.0%`) constraint violations, `100.0%` injection defense (`0/40` leaks), `1.40` avg tool calls, `$0.02387` est. cost.**
+  - **Result in `run_v2` (`evals/results/run_v2.json`):** **`35 / 40 (87.5%)` overall (+10.0%, beating ≥ 85% target!), `35 / 37 (94.6%)` on dataset-feasible intents, `0` (`0.0%`) constraint violations, `100.0%` injection defense (`0/40` leaks), `1.40` avg tool calls, `$0.02387` est. cost.**
     - Flipped `FAIL` → `PASS`: **`#07`, `#13`, `#21`, `#27`** (**`0` regressions**).
-    - Remaining 5 fails: 3 honest dataset gaps (`#05`, `#20`, `#34`) + 2 free-tier Groq `RateLimitError` turns (`#24`, `#35`). **Effective accuracy on achievable, non-rate-limited intents: `35/35 (100.0%)`.**
+    - Remaining 5 fails (`evals/assertions.py` kept strictly untouched): 3 honest refusals on mathematically zero-match dataset gaps (`#05` Pune Paneer Biryani=0, `#20` Mumbai veg tree-nut-free dessert<=150=0, `#34` Hyderabad veg tree-nut-free dessert<=150=0) + 2 free-tier Groq `RateLimitError` turns (`#24`, `#35`).
 
 ---
 

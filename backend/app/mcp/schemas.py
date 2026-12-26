@@ -100,6 +100,7 @@ class SearchRestaurantsOutput(BaseModel):
     security_notices: list[str] = Field(default_factory=list)
     security_events: list[SecurityInterceptEvent] = Field(default_factory=list)
     safe_alternatives: list[SafeAlternative] = Field(default_factory=list)
+    untracked_allergen_warning: str | None = None
 
 
 class GetMenuOutput(BaseModel):
@@ -170,6 +171,7 @@ class PreviewOrderOutput(BaseModel):
     budget_warning: str | None = None
     trust_receipt: TrustReceiptOutput | None = None
     safe_alternatives: list[SafeAlternative] = Field(default_factory=list)
+    untracked_allergen_warning: str | None = None
 
 
 class PlaceOrderOutput(BaseModel):

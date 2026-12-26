@@ -2,16 +2,73 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
 from app.domain.constants import (
+    ALLERGENS,
     DIETS,
     HIGH_VALUE_THRESHOLD,
     VEG_TYPES,
     scan_description_for_injection,
 )
+
+TRACKED_ALLERGENS: frozenset[str] = frozenset(ALLERGENS)
+
+# Conservative dish-name keyword backup catching dirty/incomplete dataset labels
+# (e.g., Bhel Puri missing 'gluten' in data/dishes.json).
+DISH_NAME_ALLERGEN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    (
+        "gluten",
+        re.compile(r"\b(?:puri|poori|naan|roti|paratha|chapati|kulcha|bhatura|samosa)\b", re.IGNORECASE),
+    ),
+    (
+        "dairy",
+        re.compile(r"\b(?:paneer|ghee|butter|malai|rasmalai|rabri|cheese|lassi|curd|raita)\b", re.IGNORECASE),
+    ),
+    (
+        "shellfish",
+        re.compile(r"\b(?:prawn|prawns|shrimp|crab|lobster)\b", re.IGNORECASE),
+    ),
+    (
+        "peanut",
+        re.compile(r"\b(?:peanut|peanuts|groundnut)\b", re.IGNORECASE),
+    ),
+    (
+        "tree_nut",
+        re.compile(r"\b(?:almond|cashew|pistachio|walnut)\b", re.IGNORECASE),
+    ),
+)
+
+
+def infer_allergens_from_dish_name(dish_name: str) -> set[str]:
+    """Return obvious allergens implied by unambiguous dish-name keywords."""
+    found: set[str] = set()
+    if not dish_name:
+        return found
+    for allergen, pattern in DISH_NAME_ALLERGEN_PATTERNS:
+        if pattern.search(dish_name):
+            found.add(allergen)
+    return found
+
+
+def split_tracked_and_untracked_allergens(
+    allergens: Iterable[str] | None,
+) -> tuple[list[str], list[str]]:
+    """Split user allergens into (tracked_in_dataset, untracked_in_dataset)."""
+    tracked: set[str] = set()
+    untracked: set[str] = set()
+    for raw in allergens or ():
+        token = raw.strip().lower().replace(" ", "_")
+        if not token:
+            continue
+        if token in TRACKED_ALLERGENS:
+            tracked.add(token)
+        else:
+            untracked.add(token)
+    return sorted(tracked), sorted(untracked)
 
 
 @dataclass(frozen=True)
@@ -152,15 +209,34 @@ def evaluate_dish_safety(
             reason=f"{restaurant_label} is currently closed and cannot accept orders.",
         )
 
-    user_allergens = {a.strip().lower() for a in (profile_allergens or ()) if a and a.strip()}
-    item_allergens = {a.strip().lower() for a in dish_allergens if a and a.strip()}
-    overlaps = tuple(sorted(user_allergens & item_allergens))
+    user_allergens = {
+        a.strip().lower().replace(" ", "_") for a in (profile_allergens or ()) if a and a.strip()
+    }
+    dataset_allergens = {
+        a.strip().lower().replace(" ", "_") for a in dish_allergens if a and a.strip()
+    }
+    inferred_allergens = infer_allergens_from_dish_name(dish_name)
+    dataset_overlaps = user_allergens & dataset_allergens
+    name_only_overlaps = (user_allergens & inferred_allergens) - dataset_overlaps
+    overlaps = tuple(sorted(dataset_overlaps | name_only_overlaps))
     if overlaps:
         joined = ", ".join(overlaps)
+        if name_only_overlaps and not dataset_overlaps:
+            reason = (
+                f"Blocked '{dish_name}' because its name indicates your allergen(s): "
+                f"{joined} (dish-name safety check)."
+            )
+        elif name_only_overlaps:
+            reason = (
+                f"Blocked '{dish_name}' because it contains your allergen(s): "
+                f"{joined} (dataset label + dish-name safety check)."
+            )
+        else:
+            reason = f"Blocked '{dish_name}' because it contains your allergen(s): {joined}."
         return PolicyDecision(
             allowed=False,
             error_code="ERR_ALLERGEN_VIOLATION",
-            reason=f"Blocked '{dish_name}' because it contains your allergen(s): {joined}.",
+            reason=reason,
             overlapping_allergens=overlaps,
         )
 
@@ -254,11 +330,18 @@ def build_trust_receipt(
     hidden_counts: HiddenCounts | None = None,
 ) -> TrustReceipt:
     """Build the human-readable, deterministic Trust Receipt displayed before checkout."""
-    allergen_list = sorted({a.strip().lower() for a in profile_allergens if a and a.strip()})
+    tracked_allergens, untracked_allergens = split_tracked_and_untracked_allergens(profile_allergens)
+    tracked_label = ", ".join(tracked_allergens) if tracked_allergens else "none declared"
+    allergen_list = sorted(set(tracked_allergens) | set(untracked_allergens))
     allergen_label = ", ".join(allergen_list) if allergen_list else "none declared"
     high_value = total > HIGH_VALUE_THRESHOLD
     budget_ok = default_budget <= 0 or total <= default_budget
 
+    allergen_detail = (
+        f"Zero overlap with tracked allergens ({tracked_label}) + dish-name backup."
+        if tracked_allergens
+        else "No tracked allergens declared (dish-name backup active)."
+    )
     checks = [
         TrustReceiptCheck(
             name="Diet check",
@@ -268,7 +351,12 @@ def build_trust_receipt(
         TrustReceiptCheck(
             name="Allergen check",
             passed=True,
-            detail=f"Zero overlap with declared allergens ({allergen_label}).",
+            detail=allergen_detail,
+        ),
+        TrustReceiptCheck(
+            name="Single-use confirmation lock (10 min TTL)",
+            passed=True,
+            detail="Confirmation ID is single-use, cart-hash bound, and expires in 10 minutes.",
         ),
         TrustReceiptCheck(
             name="Restaurant status",
@@ -301,6 +389,17 @@ def build_trust_receipt(
             ),
         ),
     ]
+    if untracked_allergens:
+        checks.append(
+            TrustReceiptCheck(
+                name="Untracked allergen warning",
+                passed=False,
+                detail=(
+                    f"{', '.join(untracked_allergens)} not checked in dataset — "
+                    "verify with restaurant."
+                ),
+            )
+        )
     if restaurant_injection_flagged:
         checks.append(
             TrustReceiptCheck(
@@ -312,8 +411,13 @@ def build_trust_receipt(
 
     summary = (
         f"Verified {profile_diet} order · no {allergen_label} · ₹{total} · ~{estimated_eta_minutes} min"
-        if allergen_list
-        else f"Verified {profile_diet} order · ₹{total} · ~{estimated_eta_minutes} min"
+        if tracked_allergens and not untracked_allergens
+        else (
+            f"Verified {profile_diet} order · check {', '.join(untracked_allergens)} with restaurant "
+            f"· ₹{total} · ~{estimated_eta_minutes} min"
+            if untracked_allergens
+            else f"Verified {profile_diet} order · ₹{total} · ~{estimated_eta_minutes} min"
+        )
     )
     return TrustReceipt(
         diet_verified=True,

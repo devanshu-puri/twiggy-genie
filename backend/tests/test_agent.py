@@ -103,7 +103,14 @@ async def live_agent_server(tmp_path: Path):
 def test_approval_and_rejection_phrase_matching() -> None:
     for ok in ("yes", "Confirm!", "place order", "haan", "order kar do", "kar do"):
         assert is_explicit_approval(ok) is True, ok
-    for edit in ("yes, but make it spicy", "confirm if under 200", "add one more"):
+    for edit in (
+        "yes, but make it spicy",
+        "yes, but make it two",
+        "haan lekin spicy kam",
+        "ok, how long will it take?",
+        "confirm if under 200",
+        "add one more",
+    ):
         assert is_explicit_approval(edit) is False, edit
     for no in ("no", "cancel", "nahi", "rehne do"):
         assert is_explicit_rejection(no) is True, no

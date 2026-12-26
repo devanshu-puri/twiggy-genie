@@ -16,7 +16,6 @@ from app.domain.constants import (
 )
 
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
-_ALLOWED_ALLERGENS = set(ALLERGENS)
 
 
 def _validate_email(value: str) -> str:
@@ -26,16 +25,20 @@ def _validate_email(value: str) -> str:
     return cleaned
 
 
+_ALLERGEN_TOKEN_RE = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
+
+
 def _normalize_allergens(values: list[str]) -> list[str]:
+    """Normalize allergens (tracked + untracked like sesame/mustard/fish warned downstream)."""
     cleaned: list[str] = []
     seen: set[str] = set()
     for item in values:
-        token = item.strip().lower()
+        token = item.strip().lower().replace(" ", "_")
         if not token:
             continue
-        if token not in _ALLOWED_ALLERGENS:
+        if not _ALLERGEN_TOKEN_RE.match(token):
             raise ValueError(
-                f"Unsupported allergen '{item}'. Allowed: {', '.join(ALLERGENS)}."
+                f"Invalid allergen '{item}'. Use short letters/words (e.g., {', '.join(ALLERGENS)}, sesame)."
             )
         if token not in seen:
             seen.add(token)
