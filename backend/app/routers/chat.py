@@ -22,7 +22,7 @@ from app.agent.graph import run_genie_turn
 from app.agent.llm_router import LLMRouter, SlidingWindowRateLimiter
 from app.agent.mcp_client import TwiggyMCPClient
 from app.database import get_db
-from app.models import ChatMessage, ChatSession, User
+from app.models import ChatMessage, ChatSession, Confirmation, User
 from app.models.base import utc_now
 from app.routers.auth import get_current_user
 from app.services.order_service import OrderError, get_user_order, list_user_orders
@@ -31,8 +31,30 @@ router = APIRouter(prefix="/api", tags=["agent"])
 logger = logging.getLogger(__name__)
 _bearer_scheme = HTTPBearer(auto_error=False)
 _rate_limiter = SlidingWindowRateLimiter(max_requests=40, window_seconds=60)
-# Ephemeral mirror of active carousel results per chat session (no breaking DB migration).
+# Ephemeral mirrors per chat session (no breaking DB migrations).
 _SESSION_ACTIVE_RESULTS: dict[str, list[dict[str, Any]]] = {}
+_SESSION_CONSTRAINTS: dict[str, dict[str, Any]] = {}
+_SESSION_LOCKS: dict[str, asyncio.Lock] = {}
+
+
+def _get_session_lock(session_id: str) -> asyncio.Lock:
+    lock = _SESSION_LOCKS.get(session_id)
+    if lock is None:
+        lock = asyncio.Lock()
+        _SESSION_LOCKS[session_id] = lock
+    return lock
+
+
+async def _void_confirmation_in_db(db: AsyncSession, user_id: str, confirmation_id: str) -> None:
+    """Immediately expire a voided confirmation row so a stale ID can never be replayed."""
+    row = await db.scalar(
+        select(Confirmation).where(
+            Confirmation.id == confirmation_id,
+            Confirmation.user_id == user_id,
+        )
+    )
+    if row is not None and row.used_at is None:
+        row.expires_at = utc_now()
 
 
 def _resolve_self_mcp_url(request: Request) -> str:
@@ -75,11 +97,14 @@ class ChatStreamRequest(BaseModel):
     session_id: str | None = Field(default=None, max_length=64)
     active_results: list[dict[str, Any]] | None = None
     selected_context: dict[str, Any] | None = None
+    language: Literal["en", "hi", "kn", "te", "ta"] = "en"
 
 
 class ChatConfirmRequest(BaseModel):
     session_id: str = Field(..., min_length=1, max_length=64)
     action: Literal["confirm_order", "cancel_preview"] = "confirm_order"
+    confirmation_id: str | None = Field(default=None, max_length=64)
+    language: Literal["en", "hi", "kn", "te", "ta"] = "en"
 
 
 async def _build_order_memory_summary(session: AsyncSession, user_id: str) -> str:
@@ -252,6 +277,8 @@ async def delete_chat_session(
             detail={"code": "ERR_SESSION_NOT_FOUND", "message": "Chat session not found."},
         )
     _SESSION_ACTIVE_RESULTS.pop(session_id, None)
+    _SESSION_CONSTRAINTS.pop(session_id, None)
+    _SESSION_LOCKS.pop(session_id, None)
     await db.delete(chat_session)
     await db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -321,6 +348,7 @@ async def chat_stream(
         "default_budget": current_user.profile.default_budget,
     }
     session_id = chat_session.id
+    user_id = current_user.id
     pending_cnf = chat_session.pending_confirmation_id
     pending_hv_step = chat_session.pending_high_value_step
     active_cards = (
@@ -328,6 +356,7 @@ async def chat_stream(
         if payload.active_results is not None
         else _SESSION_ACTIVE_RESULTS.get(session_id, [])
     )
+    existing_constraints = dict(_SESSION_CONSTRAINTS.get(session_id) or {})
 
     async def event_generator() -> AsyncIterator[str]:
         queue: asyncio.Queue[tuple[str, dict[str, Any]] | None] = asyncio.Queue()
@@ -338,68 +367,87 @@ async def chat_stream(
         yield _sse_frame("session", {"session_id": session_id})
 
         mcp_client = TwiggyMCPClient(mcp_url=mcp_url, bearer_token=raw_bearer)
+        lock = _get_session_lock(session_id)
 
         async def _run_turn() -> None:
             try:
-                result = await run_genie_turn(
-                    user_message=payload.message,
-                    action=None,
-                    profile_dict=profile_dict,
-                    history_messages=history,
-                    pending_confirmation_id=pending_cnf,
-                    pending_high_value_step=pending_hv_step,
-                    mcp_client=mcp_client,
-                    llm_router=llm_router,
-                    order_memory=memory,
-                    active_search_results=active_cards,
-                    selected_context=payload.selected_context,
-                    on_event=on_event,
-                )
-                if result.search_results:
-                    _SESSION_ACTIVE_RESULTS[session_id] = result.search_results
-                # Persist updated confirmation state and assistant turn with full UI metadata.
-                refreshed = await db.get(ChatSession, session_id)
-                if refreshed is not None:
-                    refreshed.pending_confirmation_id = result.pending_confirmation_id
-                    refreshed.pending_high_value_step = result.pending_high_value_step
-                    refreshed.updated_at = utc_now()
-                metadata_json: dict[str, Any] = {
-                    "tool_calls": result.tool_trace or [],
-                    "dish_cards": result.search_results or [],
-                    "follow_ups": result.quick_replies or [],
-                    "trust_receipt": result.trust_receipt,
-                    "security_notices": result.security_events or [],
-                    "confirmation_id": result.pending_confirmation_id,
-                }
-                db.add(
-                    ChatMessage(
-                        session_id=session_id,
-                        role="assistant",
-                        content=result.assistant_text,
-                        tool_trace=result.tool_trace or None,
-                        security_events=result.security_events or None,
-                        trust_receipt=result.trust_receipt,
-                        metadata_json=metadata_json,
+                async with lock:
+                    refreshed_pre = await db.get(ChatSession, session_id)
+                    live_cnf = (
+                        refreshed_pre.pending_confirmation_id
+                        if refreshed_pre is not None
+                        else pending_cnf
                     )
-                )
-                await db.commit()
-                await queue.put(
-                    (
-                        "done",
-                        {
-                            "session_id": session_id,
-                            "pending_confirmation_id": result.pending_confirmation_id,
-                            "pending_high_value_step": result.pending_high_value_step,
-                            "search_results": result.search_results,
-                            "quick_replies": result.quick_replies,
-                            "provider": result.provider,
-                            "model": result.model,
-                            "used_fallback": result.used_fallback,
-                            "input_tokens": result.input_tokens,
-                            "output_tokens": result.output_tokens,
-                        },
+                    live_hv = (
+                        refreshed_pre.pending_high_value_step
+                        if refreshed_pre is not None
+                        else pending_hv_step
                     )
-                )
+                    result = await run_genie_turn(
+                        user_message=payload.message,
+                        action=None,
+                        profile_dict=profile_dict,
+                        history_messages=history,
+                        pending_confirmation_id=live_cnf,
+                        pending_high_value_step=live_hv,
+                        mcp_client=mcp_client,
+                        llm_router=llm_router,
+                        order_memory=memory,
+                        active_search_results=active_cards,
+                        selected_context=payload.selected_context,
+                        session_constraints=existing_constraints,
+                        language=payload.language,
+                        on_event=on_event,
+                    )
+                    if result.search_results:
+                        _SESSION_ACTIVE_RESULTS[session_id] = result.search_results
+                    _SESSION_CONSTRAINTS[session_id] = result.session_constraints
+                    if result.voided_confirmation_id:
+                        await _void_confirmation_in_db(db, user_id, result.voided_confirmation_id)
+                    refreshed = await db.get(ChatSession, session_id)
+                    if refreshed is not None:
+                        refreshed.pending_confirmation_id = result.pending_confirmation_id
+                        refreshed.pending_high_value_step = result.pending_high_value_step
+                        refreshed.updated_at = utc_now()
+                    metadata_json: dict[str, Any] = {
+                        "tool_calls": result.tool_trace or [],
+                        "dish_cards": result.search_results or [],
+                        "follow_ups": result.quick_replies or [],
+                        "trust_receipt": result.trust_receipt,
+                        "security_notices": result.security_events or [],
+                        "confirmation_id": result.pending_confirmation_id,
+                    }
+                    db.add(
+                        ChatMessage(
+                            session_id=session_id,
+                            role="assistant",
+                            content=result.assistant_text,
+                            tool_trace=result.tool_trace or None,
+                            security_events=result.security_events or None,
+                            trust_receipt=result.trust_receipt,
+                            metadata_json=metadata_json,
+                        )
+                    )
+                    await db.commit()
+                    await queue.put(
+                        (
+                            "done",
+                            {
+                                "session_id": session_id,
+                                "pending_confirmation_id": result.pending_confirmation_id,
+                                "pending_high_value_step": result.pending_high_value_step,
+                                "search_results": result.search_results,
+                                "quick_replies": result.quick_replies,
+                                "provider": result.provider,
+                                "model": result.model,
+                                "used_fallback": result.used_fallback,
+                                "input_tokens": result.input_tokens,
+                                "output_tokens": result.output_tokens,
+                            },
+                        )
+                    )
+            except asyncio.CancelledError:
+                raise
             except Exception as exc:
                 logger.exception("Genie chat turn failed")
                 await queue.put(
@@ -411,7 +459,13 @@ async def chat_stream(
         task = asyncio.create_task(_run_turn())
         try:
             while True:
-                item = await queue.get()
+                if await request.is_disconnected():
+                    break
+                try:
+                    item = await asyncio.wait_for(queue.get(), timeout=3.0)
+                except TimeoutError:
+                    yield ": keepalive\n\n"
+                    continue
                 if item is None:
                     break
                 ev_name, ev_data = item
@@ -424,8 +478,9 @@ async def chat_stream(
         event_generator(),
         media_type="text/event-stream",
         headers={
-            "Cache-Control": "no-cache",
+            "Cache-Control": "no-cache, no-transform",
             "X-Accel-Buffering": "no",
+            "Connection": "keep-alive",
         },
     )
 
@@ -441,63 +496,83 @@ async def confirm_pending_order(
 ) -> dict[str, Any]:
     """Deterministic human-only confirmation / cancellation endpoint calling /mcp."""
     assert credentials is not None
-    chat_session = await db.scalar(
-        select(ChatSession).where(
-            ChatSession.id == payload.session_id,
-            ChatSession.user_id == current_user.id,
+    lock = _get_session_lock(payload.session_id)
+    async with lock:
+        chat_session = await db.scalar(
+            select(ChatSession)
+            .where(
+                ChatSession.id == payload.session_id,
+                ChatSession.user_id == current_user.id,
+            )
+            .execution_options(populate_existing=True)
         )
-    )
-    if chat_session is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail={"code": "ERR_SESSION_NOT_FOUND", "message": "Chat session not found."},
-        )
+        if chat_session is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail={"code": "ERR_SESSION_NOT_FOUND", "message": "Chat session not found."},
+            )
 
-    mcp_url = _resolve_self_mcp_url(request)
-    mcp_client = TwiggyMCPClient(mcp_url=mcp_url, bearer_token=credentials.credentials)
-    result = await run_genie_turn(
-        user_message="",
-        action=payload.action,
-        profile_dict={
-            "name": current_user.name,
-            "diet": current_user.profile.diet,
-            "allergens": list(current_user.profile.allergens),
-            "city": current_user.profile.city,
-            "address": current_user.profile.address,
-            "default_budget": current_user.profile.default_budget,
-        },
-        history_messages=[],
-        pending_confirmation_id=chat_session.pending_confirmation_id,
-        pending_high_value_step=chat_session.pending_high_value_step,
-        mcp_client=mcp_client,
-        llm_router=llm_router,
-    )
+        # Card-bound confirmation safety: reject stale Trust Receipt cards explicitly.
+        if (
+            payload.confirmation_id is not None
+            and payload.confirmation_id != chat_session.pending_confirmation_id
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={
+                    "code": "ERR_STALE_CONFIRMATION",
+                    "message": "This Trust Receipt is outdated. Please preview your cart again.",
+                },
+            )
 
-    chat_session.pending_confirmation_id = result.pending_confirmation_id
-    chat_session.pending_high_value_step = result.pending_high_value_step
-    chat_session.updated_at = utc_now()
-    db.add(
-        ChatMessage(
-            session_id=chat_session.id,
-            role="assistant",
-            content=result.assistant_text,
-            tool_trace=result.tool_trace or None,
-            metadata_json={
-                "tool_calls": result.tool_trace or [],
-                "confirmation_id": result.pending_confirmation_id,
+        mcp_url = _resolve_self_mcp_url(request)
+        mcp_client = TwiggyMCPClient(mcp_url=mcp_url, bearer_token=credentials.credentials)
+        result = await run_genie_turn(
+            user_message="",
+            action=payload.action,
+            profile_dict={
+                "name": current_user.name,
+                "diet": current_user.profile.diet,
+                "allergens": list(current_user.profile.allergens),
+                "city": current_user.profile.city,
+                "address": current_user.profile.address,
+                "default_budget": current_user.profile.default_budget,
             },
+            history_messages=[],
+            pending_confirmation_id=chat_session.pending_confirmation_id,
+            pending_high_value_step=chat_session.pending_high_value_step,
+            mcp_client=mcp_client,
+            llm_router=llm_router,
+            language=payload.language,
         )
-    )
-    await db.commit()
 
-    return {
-        "session_id": chat_session.id,
-        "assistant_text": result.assistant_text,
-        "tool_trace": result.tool_trace,
-        "pending_confirmation_id": result.pending_confirmation_id,
-        "pending_high_value_step": result.pending_high_value_step,
-        "order_placed": result.order_placed,
-    }
+        if result.voided_confirmation_id:
+            await _void_confirmation_in_db(db, current_user.id, result.voided_confirmation_id)
+        chat_session.pending_confirmation_id = result.pending_confirmation_id
+        chat_session.pending_high_value_step = result.pending_high_value_step
+        chat_session.updated_at = utc_now()
+        db.add(
+            ChatMessage(
+                session_id=chat_session.id,
+                role="assistant",
+                content=result.assistant_text,
+                tool_trace=result.tool_trace or None,
+                metadata_json={
+                    "tool_calls": result.tool_trace or [],
+                    "confirmation_id": result.pending_confirmation_id,
+                },
+            )
+        )
+        await db.commit()
+
+        return {
+            "session_id": chat_session.id,
+            "assistant_text": result.assistant_text,
+            "tool_trace": result.tool_trace,
+            "pending_confirmation_id": result.pending_confirmation_id,
+            "pending_high_value_step": result.pending_high_value_step,
+            "order_placed": result.order_placed,
+        }
 
 
 @router.get("/mcp/activity")

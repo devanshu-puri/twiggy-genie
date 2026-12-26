@@ -443,6 +443,8 @@ export function confirmPendingOrder(
   token: string,
   sessionId: string,
   action: "confirm_order" | "cancel_preview",
+  confirmationId?: string | null,
+  language?: string,
 ): Promise<{
   session_id: string;
   assistant_text: string;
@@ -453,7 +455,15 @@ export function confirmPendingOrder(
 }> {
   return apiJson(
     "/api/chat/confirm",
-    { method: "POST", body: JSON.stringify({ session_id: sessionId, action }) },
+    {
+      method: "POST",
+      body: JSON.stringify({
+        session_id: sessionId,
+        action,
+        confirmation_id: confirmationId ?? undefined,
+        language: language ?? "en",
+      }),
+    },
     token,
   );
 }
@@ -528,23 +538,39 @@ export async function streamChat(
   options?: {
     activeResults?: SearchResultCard[];
     selectedContext?: SelectedContext | null;
+    language?: string;
   },
 ): Promise<void> {
-  const response = await fetch(`${getApiBaseUrl()}/api/chat/stream`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${token}`,
-      Accept: "text/event-stream",
-    },
-    body: JSON.stringify({
-      message,
-      session_id: sessionId,
-      active_results: options?.activeResults,
-      selected_context: options?.selectedContext ?? null,
-    }),
-    signal,
-  });
+  const doFetch = () =>
+    fetch(`${getApiBaseUrl()}/api/chat/stream`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+        Accept: "text/event-stream",
+      },
+      body: JSON.stringify({
+        message,
+        session_id: sessionId,
+        active_results: options?.activeResults,
+        selected_context: options?.selectedContext ?? null,
+        language: options?.language ?? "en",
+      }),
+      signal,
+    });
+
+  let response: Response;
+  try {
+    response = await doFetch();
+  } catch (err) {
+    // 1 automatic retry on transient network TypeError ("Failed to fetch") unless aborted.
+    if (err instanceof TypeError && !signal?.aborted) {
+      await new Promise((r) => window.setTimeout(r, 450));
+      response = await doFetch();
+    } else {
+      throw err;
+    }
+  }
   if (!response.ok) {
     const body = await response.json().catch(() => null);
     const msg = body?.detail?.message ?? `Chat failed (HTTP ${response.status})`;

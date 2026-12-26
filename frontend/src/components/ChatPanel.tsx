@@ -7,6 +7,7 @@ import {
   History,
   Mic,
   MicOff,
+  RotateCcw,
   Square,
   Trash2,
   Volume2,
@@ -44,6 +45,8 @@ export interface ChatBubble {
   trustReceipt?: TrustReceiptPayload | null;
   searchResults?: SearchResultCard[];
   quickReplies?: string[];
+  isError?: boolean;
+  retryText?: string;
 }
 
 /** Safe inline Markdown renderer (**bold**, `code`) without dangerouslySetInnerHTML. */
@@ -136,13 +139,50 @@ interface Props {
   onAskMoreDish: (card: SearchResultCard, question: string) => void;
   onAddCardToCart: (card: SearchResultCard) => void;
   onSend: (text: string) => void;
-  onConfirm: () => void;
+  onStop?: () => void;
+  onRetry?: (retryText: string) => void;
+  onConfirm: (confirmationId: string) => void;
   onCancelPreview: () => void;
   contextChips?: string[];
   suggestionRow1?: string[];
   suggestionRow2?: string[];
   mobileMiniCartBar?: ReactNode;
 }
+
+const LOCALIZED_FOLLOW_UPS: Record<
+  LanguageCode,
+  {
+    empty: (city: string) => string[];
+    normal: string[];
+    startFreshLabel: string;
+  }
+> = {
+  en: {
+    empty: (city) => ["Search up to ₹450", `Show top safe dishes in ${city}`, "Start fresh"],
+    normal: ["Make it two", "Something less spicy", "Preview order"],
+    startFreshLabel: "Start fresh",
+  },
+  hi: {
+    empty: (city) => ["₹450 तक खोजें", `${city} में सबसे सुरक्षित डिश दिखाएं`, "नई शुरुआत करें"],
+    normal: ["दो कर दो", "कम तीखा दिखाओ", "ऑर्डर प्रीव्यू करें"],
+    startFreshLabel: "नई शुरुआत करें",
+  },
+  ta: {
+    empty: (city) => ["₹450 வரை தேடு", `${city} இல் பாதுகாப்பான உணவுகள்`, "புதிதாகத் தொடங்கு"],
+    normal: ["இரண்டாக்கு", "காரம் குறைவாகக் காட்டு", "ஆர்டர் முன்னோட்டம்"],
+    startFreshLabel: "புதிதாகத் தொடங்கு",
+  },
+  kn: {
+    empty: (city) => ["₹450 ವರೆಗೆ ಹುಡುಕಿ", `${city} ಸುರಕ್ಷಿತ ಆಹಾರ ತೋರಿಸಿ`, "ಹೊಸದಾಗಿ ಪ್ರಾರಂಭಿಸಿ"],
+    normal: ["ಎರಡು ಮಾಡಿ", "ಖಾರ ಕಡಿಮೆ ತೋರಿಸಿ", "ಆರ್ಡರ್ ಪ್ರಿವ್ಯೂ"],
+    startFreshLabel: "ಹೊಸದಾಗಿ ಪ್ರಾರಂಭಿಸಿ",
+  },
+  te: {
+    empty: (city) => ["₹450 వరకు వెతకండి", `${city} సురక్షిత వంటకాలు చూపించు`, "కొత్తగా ప్రారంభించు"],
+    normal: ["రెండు చేయి", "కారం తక్కువ చూపించు", "ఆర్డర్ ప్రివ్యూ"],
+    startFreshLabel: "కొత్తగా ప్రారంభించు",
+  },
+};
 
 const CONTEXT_FOLLOW_UP_CHIPS = [
   "What's the best dishes to try?",
@@ -286,6 +326,8 @@ export default function ChatPanel({
   onAskMoreDish,
   onAddCardToCart,
   onSend,
+  onStop,
+  onRetry,
   onConfirm,
   onCancelPreview,
   suggestionRow1,
@@ -378,27 +420,30 @@ export default function ChatPanel({
     setVoiceHint(null);
     baseInputRef.current = draft.trim();
     const rec = new Ctor();
-    rec.lang = language === "hi" ? "hi-IN" : "en-IN";
+    rec.lang = langOpt.speechLang || "en-IN";
     rec.continuous = false;
     rec.interimResults = true;
     rec.maxAlternatives = 1;
     rec.onresult = (event) => {
-      let finalTranscript = "";
-      let interimTranscript = "";
+      const finalParts: string[] = [];
+      const interimParts: string[] = [];
       for (let i = 0; i < event.results.length; i += 1) {
         const result = event.results[i];
-        const text = result?.[0]?.transcript ?? "";
+        const text = (result?.[0]?.transcript ?? "").trim();
         if (!text) continue;
-        if (result.isFinal) {
-          finalTranscript += `${text} `;
-        } else {
-          interimTranscript += `${text} `;
+        const bucket = result.isFinal ? finalParts : interimParts;
+        const prev = bucket[bucket.length - 1];
+        if (prev && prev.toLowerCase() === text.toLowerCase()) continue;
+        if (prev && text.toLowerCase().startsWith(prev.toLowerCase())) {
+          bucket[bucket.length - 1] = text;
+          continue;
         }
+        bucket.push(text);
       }
       const nextDraft = [
         baseInputRef.current,
-        finalTranscript.trim(),
-        interimTranscript.trim(),
+        finalParts.join(" ").trim(),
+        interimParts.join(" ").trim(),
       ]
         .filter(Boolean)
         .join(" ")
@@ -712,7 +757,21 @@ export default function ChatPanel({
                     <LoadingSkeleton stageLabel={loadingStage} agentState={agentState} />
                   ) : null}
 
-                  {msg.role === "assistant" && msg.content && ttsSupported ? (
+                  {msg.role === "assistant" && msg.isError && msg.retryText && onRetry ? (
+                    <div className="mt-2 flex items-center justify-end gap-2 border-t border-red-400/20 pt-1.5">
+                      <button
+                        type="button"
+                        disabled={streaming}
+                        onClick={() => onRetry(msg.retryText!)}
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-[#FC8019]/40 bg-[#FC8019]/15 px-2.5 py-0.5 text-[11px] font-medium text-[#FFD1B3] transition hover:bg-[#FC8019]/25 disabled:opacity-50"
+                      >
+                        <RotateCcw className="h-3 w-3" />
+                        Retry
+                      </button>
+                    </div>
+                  ) : null}
+
+                  {msg.role === "assistant" && msg.content && !msg.isError && ttsSupported ? (
                     <div className="mt-2 flex justify-end border-t border-white/8 pt-1.5">
                       <button
                         type="button"
@@ -774,42 +833,46 @@ export default function ChatPanel({
                       receipt={msg.trustReceipt}
                       highValueStep={pendingHighValueStep}
                       isActive={pendingConfirmationId === msg.trustReceipt.confirmation_id}
-                      busy={confirmBusy}
+                      busy={confirmBusy || streaming}
                       onConfirm={onConfirm}
                       onCancel={onCancelPreview}
                     />
                   </div>
                 ) : null}
 
-                {/* Contextual zero-dead-end follow-up chips under the latest assistant bubble */}
+                {/* Contextual localized zero-dead-end follow-up chips under the latest assistant bubble */}
                 {msg.role === "assistant" &&
                 !streaming &&
+                !msg.isError &&
                 !msg.trustReceipt &&
                 !(msg.quickReplies && msg.quickReplies.length > 0) &&
                 msg.content &&
                 msg.id === messages[messages.length - 1]?.id ? (
                   <div className="mt-2 flex flex-wrap gap-1.5">
-                    {(/no\s+(?:matching|open|safe|dishes|restaurants)|couldn'?t\s+find|0\s+matches|none\s+matched|not\s+available|adjust|try\s+a\s+higher/i.test(
-                      msg.content,
-                    )
-                      ? ["Search up to ₹450", `Show top safe dishes in ${userCity}`, "Start fresh"]
-                      : ["Make it two", "Something less spicy", "Preview order"]
-                    ).map((chip) => (
-                      <button
-                        key={chip}
-                        type="button"
-                        onClick={() => {
-                          if (chip === "Start fresh") {
-                            onResetChat?.();
-                          } else {
-                            onSend(chip);
-                          }
-                        }}
-                        className="cursor-pointer rounded-full border border-white/[0.09] bg-white/[0.04] px-3 py-1 text-xs text-white/80 transition hover:border-[#FC8019]/45 hover:bg-[#FC8019]/12 hover:text-white"
-                      >
-                        {chip}
-                      </button>
-                    ))}
+                    {(() => {
+                      const pack = LOCALIZED_FOLLOW_UPS[language] ?? LOCALIZED_FOLLOW_UPS.en;
+                      const isEmptyReply =
+                        /no\s+(?:matching|open|safe|dishes|restaurants)|couldn'?t\s+find|0\s+matches|none\s+matched|not\s+available|adjust|try\s+a\s+higher/i.test(
+                          msg.content,
+                        );
+                      const chips = isEmptyReply ? pack.empty(userCity) : pack.normal;
+                      return chips.map((chip) => (
+                        <button
+                          key={chip}
+                          type="button"
+                          onClick={() => {
+                            if (chip === pack.startFreshLabel) {
+                              onResetChat?.();
+                            } else {
+                              onSend(chip);
+                            }
+                          }}
+                          className="cursor-pointer rounded-full border border-white/[0.09] bg-white/[0.04] px-3 py-1 text-xs text-white/80 transition hover:border-[#FC8019]/45 hover:bg-[#FC8019]/12 hover:text-white"
+                        >
+                          {chip}
+                        </button>
+                      ));
+                    })()}
                   </div>
                 ) : null}
               </div>
@@ -909,16 +972,28 @@ export default function ChatPanel({
               {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
             </button>
 
-            <LiquidGlassButton
-              type="submit"
-              shape="circle"
-              variant="brand"
-              disabled={streaming || !draft.trim()}
-              aria-label="Send message"
-              title="Send message"
-            >
-              <ArrowUp className="h-4 w-4 stroke-[2.2]" />
-            </LiquidGlassButton>
+            {streaming && onStop ? (
+              <button
+                type="button"
+                onClick={onStop}
+                aria-label="Stop generating"
+                title="Stop generating"
+                className="inline-flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full border border-red-400/40 bg-red-500/20 text-red-200 transition hover:bg-red-500/30"
+              >
+                <Square className="h-3.5 w-3.5 fill-current" />
+              </button>
+            ) : (
+              <LiquidGlassButton
+                type="submit"
+                shape="circle"
+                variant="brand"
+                disabled={streaming || !draft.trim()}
+                aria-label="Send message"
+                title="Send message"
+              >
+                <ArrowUp className="h-4 w-4 stroke-[2.2]" />
+              </LiquidGlassButton>
+            )}
           </form>
         </div>
 

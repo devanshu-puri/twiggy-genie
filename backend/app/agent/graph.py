@@ -1,4 +1,4 @@
-"""LangGraph Genie orchestrator with real /mcp tool calls and deterministic human approval."""
+"""LangGraph Genie orchestrator with real /mcp tools, session constraints, and safety gates."""
 
 from __future__ import annotations
 
@@ -27,22 +27,84 @@ MAX_TOOL_ITERATIONS = 6
 
 EventCallback = Callable[[str, dict[str, Any]], Awaitable[None]]
 
-# Whole-utterance approval/rejection patterns (English + Hinglish) preventing false positives
-# like "yes, but make it spicy" or "confirm if under 200".
+# Whole-utterance approval/rejection patterns (EN, HI/Hinglish, TA, KN, TE).
+# Qualified approvals ("yes, but make it two", "haan lekin spicy kam") MUST NOT match.
 _APPROVAL_RE = re.compile(
     r"^\s*(?:(?:yes|yeah|yup|ok|okay|haan|han|ha|haan\s+ji)[\s,]+)?(?:"
     r"yes|yep|yeah|yup|confirm|confirmed|confirm\s+order|place\s+it|place\s+order|"
     r"place\s+the\s+order|go\s+ahead|approve|approved|proceed|do\s+it|please|"
     r"haan|han|ha|haan\s+ji|confirm\s+kar\s*do|order\s+kar\s*do|kar\s*do|kardo|"
-    r"theek\s+hai\s+kar\s*do"
+    r"theek\s+hai\s+kar\s*do|"
+    r"हाँ|हां|हाँ\s+जी|ऑर्डर\s+कर\s+दो|कन्फर्म\s+करो|कर\s+दो|"
+    r"ஆம்|ஆமாம்|உறுதி\s+செய்|ஆர்டர்\s+செய்|"
+    r"ಹೌದು|ಸರಿ|ಖಚಿತಪಡಿಸಿ|ಆರ್ಡರ್\s+ಮಾಡಿ|"
+    r"అవును|సరే|నిర్ధారించు|ఆర్డర్\s+చేయి"
     r")[\s!.।]*$",
     re.IGNORECASE,
 )
 _REJECTION_RE = re.compile(
     r"^\s*(?:"
     r"no|nope|cancel|cancel\s+it|don'?t|stop|abort|never\s*mind|skip|"
-    r"nahi|nah|mat\s+karo|rehne\s+do|cancel\s+kar\s*do"
+    r"nahi|nah|mat\s+karo|rehne\s+do|cancel\s+kar\s*do|"
+    r"नहीं|रद्द\s+करो|मत\s+करो|"
+    r"வேண்டாம்|இல்லை|ரத்து\s+செய்|"
+    r"ಬೇಡ|ಇಲ್ಲ|ರದ್ದು\s+ಮಾಡಿ|"
+    r"వద్దు|కాదు|రద్దు\s+చేయి"
     r")[\s!.।]*$",
+    re.IGNORECASE,
+)
+
+# Instant pure-greeting / thanks / help detection (<100ms, 0 tools, 0 dish cards).
+_GREETING_RE = re.compile(
+    r"^\s*(?:"
+    r"hi+|hello+|hey+|hlo+|yo|hola|good\s+(?:morning|afternoon|evening)|"
+    r"namaste|namaskar|namaskara|namaskaram|vanakkam|salaam|"
+    r"thanks|thank\s+you|thx|dhanyavaad|shukriya|help|"
+    r"नमस्ते|नमस्कार|धन्यवाद|வணக்கம்|நன்றி|ನಮಸ್ಕಾರ|ಧನ್ಯವಾದ|నమస్కారం|ధన్యవాదాలు"
+    r")[\s!.।?]*$",
+    re.IGNORECASE,
+)
+
+_DIET_RANK = {"nonveg": 0, "eggetarian": 1, "veg": 2, "jain": 3}
+
+_ALLERGEN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("peanut", re.compile(r"\b(?:no|without|avoid|free\s+of|allergic\s+to)\s+(?:any\s+)?peanuts?\b|\bpeanut[\s-]?free\b|\bbina\s+mungfali\b", re.IGNORECASE)),
+    ("dairy", re.compile(r"\b(?:no|without|avoid|free\s+of|allergic\s+to)\s+(?:any\s+)?(?:dairy|milk|lactose)\b|\bdairy[\s-]?free\b", re.IGNORECASE)),
+    ("gluten", re.compile(r"\b(?:no|without|avoid|free\s+of|allergic\s+to)\s+(?:any\s+)?(?:gluten|wheat)\b|\bgluten[\s-]?free\b", re.IGNORECASE)),
+    ("soy", re.compile(r"\b(?:no|without|avoid|free\s+of|allergic\s+to)\s+(?:any\s+)?soy(?:a)?\b|\bsoy[\s-]?free\b", re.IGNORECASE)),
+    ("tree_nut", re.compile(r"\b(?:no|without|avoid|free\s+of|allergic\s+to)\s+(?:any\s+)?(?:tree[\s_]?nuts?|nuts|cashew|almond)\b|\bnut[\s-]?free\b", re.IGNORECASE)),
+    ("egg", re.compile(r"\b(?:no|without|avoid|free\s+of|allergic\s+to)\s+(?:any\s+)?eggs?\b|\begg[\s-]?free\b", re.IGNORECASE)),
+    ("shellfish", re.compile(r"\b(?:no|without|avoid|free\s+of|allergic\s+to)\s+(?:any\s+)?(?:shellfish|prawns?|shrimp|crab)\b", re.IGNORECASE)),
+    ("sesame", re.compile(r"\b(?:no|without|avoid|free\s+of|allergic\s+to)\s+(?:any\s+)?sesame\b", re.IGNORECASE)),
+    ("mustard", re.compile(r"\b(?:no|without|avoid|free\s+of|allergic\s+to)\s+(?:any\s+)?mustard\b", re.IGNORECASE)),
+    ("fish", re.compile(r"\b(?:no|without|avoid|free\s+of|allergic\s+to)\s+(?:any\s+)?fish\b", re.IGNORECASE)),
+)
+
+# Mild/negated spice phrases MUST always be evaluated BEFORE spicy/teekha!
+_MILD_SPICE_RE = re.compile(
+    r"\b(?:less\s+spicy|not\s+spicy|non[\s-]?spicy|no\s+spice|low\s+spice|mild|"
+    r"kam\s+teekha|kam\s+tikha|teekha\s+nahi|tikha\s+nahi|halka|light)\b",
+    re.IGNORECASE,
+)
+_HOT_SPICE_RE = re.compile(
+    r"\b(?:spicy|teekha|tikha|extra\s+spicy|hot|mirchi|masala)\b",
+    re.IGNORECASE,
+)
+
+# Post-LLM anti-lie detection for false order placement claims.
+_FALSE_PLACEMENT_RE = re.compile(
+    r"(?:\border\s+(?:is\s+|has\s+been\s+)?(?:placed|confirmed)\b|"
+    r"\byour\s+order\s+was\s+placed\b|"
+    r"\bord_[a-z0-9]{6,}\b|"
+    r"ऑर्डर\s*(?:हो\s+गया|कन्फर्म\s+हो\s+गया|पक्का\s+हो\s+गया)|"
+    r"ஆர்டர்\s*(?:செய்யப்பட்டது|உறுதி\s+செய்யப்பட்டது)|"
+    r"ಆರ್ಡರ್\s*(?:ಆಗಿದೆ|ಖಚಿತವಾಗಿದೆ)|"
+    r"ఆర్డర్\s*(?:అయింది|నిర్ధారించబడింది))",
+    re.IGNORECASE,
+)
+
+_CARD_FOLLOWUP_RE = re.compile(
+    r"^\s*about\s+(?P<dish>.+?)\s+at\s+(?P<restaurant>.+?)\s*:\s*(?P<question>.+?)\s*$",
     re.IGNORECASE,
 )
 
@@ -55,6 +117,96 @@ def is_explicit_approval(text: str) -> bool:
 def is_explicit_rejection(text: str) -> bool:
     """Return True only for unambiguous standalone rejection messages."""
     return bool(_REJECTION_RE.match(text or ""))
+
+
+def is_pure_greeting(text: str) -> bool:
+    """Return True for pure greetings, thanks, or help messages (0 tools, 0 dish cards)."""
+    return bool(_GREETING_RE.match(text or ""))
+
+
+def _greeting_reply(text: str, language: str, city: str, diet: str) -> str:
+    lower = (text or "").lower()
+    is_thanks = any(
+        w in lower for w in ("thank", "thx", "dhanyavaad", "shukriya", "धन्यवाद", "நன்றி", "ಧನ್ಯವಾದ", "ధన్యవాదాలు")
+    )
+    is_help = "help" in lower
+    if language == "hi":
+        if is_thanks:
+            return f"कोई बात नहीं! {city} ({diet}) में कुछ और चाहिए हो तो बताइए।"
+        if is_help:
+            return (
+                f"मैं Twiggy Genie हूँ — {city} ({diet}) के लिए सुरक्षित खाना खोजने, कार्ट बनाने और "
+                "Trust Receipt दिखाने में मदद करता हूँ। कोई डिश, बजट या मसाला स्तर लिखें।"
+            )
+        return (
+            f"नमस्ते! मैं Twiggy Genie हूँ। आपकी प्रोफाइल ({city} · {diet}) लॉक है — "
+            "बताइए आज क्या खाएं?"
+        )
+    if language == "ta":
+        if is_thanks:
+            return f"நன்றி! {city} ({diet}) இல் வேறு ஏதாவது வேண்டுமா?"
+        return f"வணக்கம்! நான் Twiggy Genie ({city} · {diet}). இன்று என்ன சாப்பிட விரும்புகிறீர்கள்?"
+    if language == "kn":
+        if is_thanks:
+            return f"ಧನ್ಯವಾದ! {city} ({diet}) ನಲ್ಲಿ ಇನ್ನೇನಾದರೂ ಬೇಕೇ?"
+        return f"ನಮಸ್ಕಾರ! ನಾನು Twiggy Genie ({city} · {diet}). ಇಂದು ಏನು ತಿನ್ನಲು ಬಯಸುತ್ತೀರಿ?"
+    if language == "te":
+        if is_thanks:
+            return f"ధన్యవాదాలు! {city} ({diet}) లో ఇంకేమైనా కావాలా?"
+        return f"నమస్కారం! నేను Twiggy Genie ({city} · {diet}). ఈరోజు ఏమి తినాలనుకుంటున్నారు?"
+    if is_thanks:
+        return f"You're welcome! Let me know anytime you want something safe in {city} ({diet})."
+    if is_help:
+        return (
+            f"I'm Twiggy Genie — I search safe open kitchens in {city} ({diet}), guard your "
+            "allergens in code, and show a Trust Receipt before anything is placed. Try asking "
+            "for a dish, spice level, or budget."
+        )
+    return (
+        f"Hey! I'm Twiggy Genie. Your safety profile ({city} · {diet}) is locked in code — "
+        "tell me what you're craving, a budget, or a spice level."
+    )
+
+
+def _anti_lie_notice(language: str) -> str:
+    if language == "hi":
+        return (
+            "⚠️ सत्यापित सूचना: अभी कोई ऑर्डर प्लेस नहीं हुआ है। कृपया ऑर्डर करने के लिए नीचे "
+            "Trust Receipt पर Confirm बटन दबाएँ।"
+        )
+    if language == "ta":
+        return (
+            "⚠️ சரிபார்ப்பு குறிப்பு: இன்னும் எந்த ஆர்டரும் செய்யப்படவில்லை. Trust Receipt இல் "
+            "Confirm பொத்தானை அழுத்தவும்."
+        )
+    if language == "kn":
+        return (
+            "⚠️ ಪರಿಶೀಲನೆ ಸೂಚನೆ: ಇನ್ನೂ ಯಾವುದೇ ಆರ್ಡರ್ ಆಗಿಲ್ಲ. ದಯವಿಟ್ಟು Trust Receipt ನಲ್ಲಿ "
+            "Confirm ಒತ್ತಿ."
+        )
+    if language == "te":
+        return (
+            "⚠️ ధృవీకరణ గమనిక: ఇంకా ఏ ఆర్డర్ కూడా ప్లేస్ కాలేదు. దయచేసి Trust Receipt పై "
+            "Confirm నొక్కండి."
+        )
+    return (
+        "Safety notice: No order has been placed yet. Only tapping Confirm on the Trust Receipt "
+        "(or an explicit standalone confirmation) can place an order."
+    )
+
+
+def enforce_anti_lie_guard(
+    assistant_text: str,
+    *,
+    order_placed: dict[str, Any] | None,
+    language: str = "en",
+) -> str:
+    """Verify in code that the LLM never falsely claims an order was placed."""
+    if order_placed is not None:
+        return assistant_text
+    if _FALSE_PLACEMENT_RE.search(assistant_text or ""):
+        return f"{_anti_lie_notice(language)}\n\n{(assistant_text or '').strip()}".strip()
+    return assistant_text
 
 
 _ACTIONABLE_BUDGET_RE = re.compile(
@@ -137,34 +289,113 @@ _DISH_KEYWORDS: tuple[str, ...] = (
 )
 
 
-def parse_fallback_search_args(text: str) -> dict[str, Any]:
-    """Deterministically parse search filters when all LLM providers are rate-limited."""
+def extract_turn_constraints(text: str) -> dict[str, Any]:
+    """Extract structured constraints stated in a single user turn."""
     lower = (text or "").lower()
-    args: dict[str, Any] = {"limit": 5}
+    delta: dict[str, Any] = {}
 
-    # Price caps ("under ₹300", "300 ke andar", "below 250", "upto 400").
     m_under = re.search(
         r"(?:under|below|within|max|upto|up\s+to|less\s+than)\s*(?:₹|rs\.?|inr)?\s*(\d{2,5})",
         lower,
     )
     m_andar = re.search(r"(?:₹|rs\.?|inr)?\s*(\d{2,5})\s*ke\s+andar", lower)
     if m_under:
-        args["max_price"] = int(m_under.group(1))
+        delta["max_price"] = int(m_under.group(1))
     elif m_andar:
-        args["max_price"] = int(m_andar.group(1))
+        delta["max_price"] = int(m_andar.group(1))
 
-    # ETA ("in 30 min", "within 25 minutes").
     m_eta = re.search(r"(?:in|within|under)\s+(\d{1,3})\s*(?:min|mins|minutes)\b", lower)
     if m_eta:
-        args["max_eta_minutes"] = int(m_eta.group(1))
+        delta["max_eta_minutes"] = int(m_eta.group(1))
 
-    # Spice keywords (English + Hinglish).
-    if re.search(r"\b(?:spicy|teekha|tikha|hot|mirchi|masala)\b", lower):
-        args["min_spice"] = 3
-    elif re.search(r"\b(?:mild|less\s+spicy|not\s+spicy|low\s+spice|light)\b", lower):
-        args["max_spice"] = 2
+    # Mild/negated spice MUST be checked before spicy/teekha!
+    if _MILD_SPICE_RE.search(lower):
+        delta["max_spice"] = 2
+    elif _HOT_SPICE_RE.search(lower):
+        delta["min_spice"] = 3
+
+    allergens_found = [name for name, pat in _ALLERGEN_PATTERNS if pat.search(text or "")]
+    if allergens_found:
+        delta["extra_allergens"] = allergens_found
 
     if re.search(r"\bjain\b", lower):
+        delta["stricter_diet"] = "jain"
+    elif re.search(r"\b(?:pure\s+veg|veg|vegetarian)\b", lower):
+        delta["stricter_diet"] = "veg"
+    elif re.search(r"\beggetarian\b", lower):
+        delta["stricter_diet"] = "eggetarian"
+
+    return delta
+
+
+def merge_session_constraints(
+    existing: dict[str, Any] | None,
+    delta: dict[str, Any],
+    profile_diet: str = "nonveg",
+    profile_allergens: list[str] | None = None,
+) -> tuple[dict[str, Any], bool]:
+    """Merge constraints monotonically for safety (allergens/diet can ONLY tighten).
+
+    Returns ``(merged_constraints, tightened)`` where ``tightened`` signals that any
+    pending ``confirmation_id`` MUST be voided immediately.
+    """
+    merged: dict[str, Any] = dict(existing or {})
+    tightened = False
+
+    if "max_price" in delta:
+        new_cap = int(delta["max_price"])
+        prev_cap = merged.get("max_price")
+        if prev_cap is None or new_cap < int(prev_cap):
+            tightened = True
+        merged["max_price"] = new_cap
+
+    if "max_eta_minutes" in delta:
+        merged["max_eta_minutes"] = int(delta["max_eta_minutes"])
+
+    if "max_spice" in delta:
+        merged["max_spice"] = int(delta["max_spice"])
+        merged.pop("min_spice", None)
+    elif "min_spice" in delta:
+        merged["min_spice"] = int(delta["min_spice"])
+        merged.pop("max_spice", None)
+
+    prev_allergens = set(merged.get("extra_allergens") or [])
+    base_allergens = {str(a).lower() for a in (profile_allergens or [])}
+    new_allergens = [a for a in (delta.get("extra_allergens") or []) if a not in prev_allergens]
+    if new_allergens:
+        merged["extra_allergens"] = sorted(prev_allergens | set(new_allergens))
+        if any(a not in base_allergens for a in new_allergens):
+            tightened = True
+
+    if "stricter_diet" in delta:
+        candidate = str(delta["stricter_diet"])
+        current_effective = str(merged.get("stricter_diet") or profile_diet)
+        if _DIET_RANK.get(candidate, 0) > _DIET_RANK.get(current_effective, 0):
+            merged["stricter_diet"] = candidate
+            tightened = True
+
+    return merged, tightened
+
+
+def parse_fallback_search_args(
+    text: str,
+    session_constraints: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Deterministically parse search filters when all LLM providers are unavailable."""
+    lower = (text or "").lower()
+    merged, _ = merge_session_constraints(session_constraints, extract_turn_constraints(text))
+    args: dict[str, Any] = {"limit": 5}
+
+    if merged.get("max_price") is not None:
+        args["max_price"] = int(merged["max_price"])
+    if merged.get("max_eta_minutes") is not None:
+        args["max_eta_minutes"] = int(merged["max_eta_minutes"])
+    if merged.get("max_spice") is not None:
+        args["max_spice"] = int(merged["max_spice"])
+    elif merged.get("min_spice") is not None:
+        args["min_spice"] = int(merged["min_spice"])
+
+    if merged.get("stricter_diet") == "jain" or re.search(r"\bjain\b", lower):
         args["jain_only"] = True
 
     for needle, canonical in _CUISINE_KEYWORDS:
@@ -182,6 +413,53 @@ def parse_fallback_search_args(text: str) -> dict[str, Any]:
     return args
 
 
+def _format_fallback_found_reply(
+    cards: list[dict[str, Any]],
+    fb_args: dict[str, Any],
+    language: str,
+) -> str:
+    top = cards[0]
+    count = len(cards)
+    parts: list[str] = []
+    if "max_price" in fb_args:
+        parts.append(f"under ₹{fb_args['max_price']}")
+    if "min_spice" in fb_args:
+        parts.append("spicy")
+    if "max_spice" in fb_args:
+        parts.append("mild")
+    if "max_eta_minutes" in fb_args:
+        parts.append(f"within {fb_args['max_eta_minutes']} min")
+    desc = " · ".join(parts) if parts else "matching your profile"
+
+    if language == "hi":
+        return (
+            f"आपके लिए **{count}** सुरक्षित विकल्प ({desc}) मिले — सबसे ऊपर **{top['dish_name']}** "
+            f"({top['restaurant_name']}, ₹{top['price']}, स्पाइस {top['spice_level']}/5)। "
+            "नीचे स्क्रॉल करके तुलना करें या कार्ट में जोड़ें।"
+        )
+    if language == "ta":
+        return (
+            f"உங்களுக்காக **{count}** பாதுகாப்பான விருப்பங்கள் ({desc}) — முதலில் "
+            f"**{top['dish_name']}** ({top['restaurant_name']}, ₹{top['price']})."
+        )
+    if language == "kn":
+        return (
+            f"ನಿಮಗಾಗಿ **{count}** ಸುರಕ್ಷಿತ ಆಯ್ಕೆಗಳು ({desc}) — ಮೊದಲಿಗೆ "
+            f"**{top['dish_name']}** ({top['restaurant_name']}, ₹{top['price']})."
+        )
+    if language == "te":
+        return (
+            f"మీ కోసం **{count}** సురక్షిత ఎంపికలు ({desc}) — మొదటగా "
+            f"**{top['dish_name']}** ({top['restaurant_name']}, ₹{top['price']})."
+        )
+    noun = "option" if count == 1 else "options"
+    return (
+        f"Found **{count}** safe open {noun} ({desc}) — starting with **{top['dish_name']}** at "
+        f"**{top['restaurant_name']}** (₹{top['price']}, spice {top['spice_level']}/5, "
+        f"~{top['eta_minutes']} min). Swipe below to compare or add to cart."
+    )
+
+
 @dataclass
 class AgentTurnResult:
     """Structured result persisted to ``chat_sessions``/``chat_messages`` and streamed via SSE."""
@@ -192,6 +470,8 @@ class AgentTurnResult:
     trust_receipt: dict[str, Any] | None = None
     pending_confirmation_id: str | None = None
     pending_high_value_step: int = 0
+    voided_confirmation_id: str | None = None
+    session_constraints: dict[str, Any] = field(default_factory=dict)
     order_placed: dict[str, Any] | None = None
     search_results: list[dict[str, Any]] = field(default_factory=list)
     quick_replies: list[str] = field(default_factory=list)
@@ -211,6 +491,7 @@ class _GraphState(TypedDict):
     trust_receipt: dict[str, Any] | None
     pending_confirmation_id: str | None
     pending_high_value_step: int
+    voided_confirmation_id: str | None
     order_placed: dict[str, Any] | None
     search_results: list[dict[str, Any]]
     quick_replies: list[str]
@@ -240,13 +521,42 @@ async def run_genie_turn(
     order_memory: str = "",
     active_search_results: list[dict[str, Any]] | None = None,
     selected_context: dict[str, Any] | None = None,
+    session_constraints: dict[str, Any] | None = None,
+    language: str = "en",
     on_event: EventCallback | None = None,
 ) -> AgentTurnResult:
-    """Execute one Genie turn over real /mcp with a deterministic human-approval gate."""
+    """Execute one Genie turn over real /mcp with deterministic safety & approval gates."""
+
+    city = str(profile_dict.get("city") or "Bengaluru")
+    diet = str(profile_dict.get("diet") or "veg")
+    profile_allergens = [str(a) for a in (profile_dict.get("allergens") or [])]
+    norm_lang = language if language in ("en", "hi", "kn", "te", "ta") else "en"
+
+    # Extract and monotonically merge turn-stated constraints (allergens/diet can only tighten).
+    turn_delta = extract_turn_constraints(user_message) if not action else {}
+    merged_constraints, _tightened = merge_session_constraints(
+        session_constraints,
+        turn_delta,
+        profile_diet=diet,
+        profile_allergens=profile_allergens,
+    )
+
+    # Instant pure greeting short-circuit (<100ms, 0 tools, 0 dish cards).
+    if not action and is_pure_greeting(user_message):
+        reply = _greeting_reply(user_message, norm_lang, city, diet)
+        await _emit(on_event, "token", {"text": reply})
+        voided_id = pending_confirmation_id if pending_confirmation_id else None
+        return AgentTurnResult(
+            assistant_text=reply,
+            pending_confirmation_id=None,
+            pending_high_value_step=0,
+            voided_confirmation_id=voided_id,
+            session_constraints=merged_constraints,
+            provider="greeting-guard",
+        )
 
     await _emit(on_event, "loading_stage", {"label": "Finding places for you"})
     cart_is_empty = True
-    # Load live cart summary via /mcp (zero direct DB shortcuts!).
     try:
         cart_res = await mcp_client.call_llm_tool("view_cart", {})
         cart_data = cart_res.data
@@ -282,15 +592,22 @@ async def run_genie_turn(
                 f"({selected_context.get('dish_id')})."
             )
 
+    effective_allergens = sorted(
+        set(profile_allergens) | set(merged_constraints.get("extra_allergens") or [])
+    )
+    effective_diet = str(merged_constraints.get("stricter_diet") or diet)
+
     system_prompt = build_system_prompt(
         user_name=str(profile_dict.get("name") or "User"),
-        diet=str(profile_dict.get("diet") or "veg"),
-        allergens=list(profile_dict.get("allergens") or []),
-        city=str(profile_dict.get("city") or "Bengaluru"),
+        diet=effective_diet,
+        allergens=effective_allergens,
+        city=city,
         address=str(profile_dict.get("address") or "City Center"),
         default_budget=int(profile_dict.get("default_budget") or 500),
         cart_summary=cart_summary,
         order_memory=f"{order_memory}{context_note}".strip(),
+        language=norm_lang,
+        session_constraints=merged_constraints,
     )
 
     lc_messages: list[BaseMessage] = [SystemMessage(content=system_prompt)]
@@ -304,13 +621,124 @@ async def run_genie_turn(
     if user_message:
         lc_messages.append(HumanMessage(content=user_message))
 
+    async def _run_card_followup_fallback(
+        state: _GraphState,
+    ) -> dict[str, Any] | None:
+        match = _CARD_FOLLOWUP_RE.match(user_message or "")
+        if not match:
+            return None
+        dish_name = match.group("dish").strip()
+        restaurant_name = match.group("restaurant").strip()
+        question = match.group("question").strip()
+        q_tokens = [
+            tok
+            for tok in re.findall(r"[a-z0-9]+", question.lower())
+            if tok
+            not in {
+                "what",
+                "does",
+                "have",
+                "with",
+                "there",
+                "that",
+                "this",
+                "menu",
+                "about",
+                "tell",
+                "show",
+                "they",
+                "serve",
+                "some",
+                "more",
+                "options",
+                "dish",
+                "dishes",
+                "from",
+                "other",
+            }
+            and len(tok) >= 3
+        ]
+
+        sr_res = await mcp_client.call_llm_tool(
+            "search_restaurants", {"query": restaurant_name, "limit": 3}
+        )
+        restaurants = sr_res.data.get("restaurants") or []
+        target = next(
+            (r for r in restaurants if restaurant_name.lower() in str(r.get("name", "")).lower()),
+            restaurants[0] if restaurants else None,
+        )
+        if not target:
+            return None
+
+        rid = target.get("restaurant_id")
+        menu_res = await mcp_client.call_llm_tool("get_menu", {"restaurant_id": rid})
+        safe_dishes = menu_res.data.get("dishes") or []
+        if q_tokens:
+            filtered = [
+                d
+                for d in safe_dishes
+                if any(tok in str(d.get("name", "")).lower() for tok in q_tokens)
+            ]
+        else:
+            filtered = safe_dishes
+
+        trace = [
+            *state["tool_trace"],
+            {
+                "tool": "search_restaurants",
+                "arguments": {"query": restaurant_name, "limit": 3},
+                "status": sr_res.data.get("status", "ok"),
+                "latency_ms": sr_res.latency_ms,
+                "source": "fallback",
+            },
+            {
+                "tool": "get_menu",
+                "arguments": {"restaurant_id": rid},
+                "status": menu_res.data.get("status", "ok"),
+                "latency_ms": menu_res.latency_ms,
+                "source": "fallback",
+            },
+        ]
+        if filtered:
+            listed = ", ".join(
+                f"**{d['name']}** (₹{d['price']}, spice {d.get('spice_level', 0)}/5)"
+                for d in filtered[:4]
+            )
+            noun = "match" if len(filtered) == 1 else "matches"
+            reply = (
+                f"At **{target.get('name')}** (regarding *{dish_name}*), I found {len(filtered)} "
+                f"safe {noun}: {listed}."
+            )
+        else:
+            reply = (
+                f"I checked **{target.get('name')}**'s safe menu (regarding *{dish_name}*), and "
+                f"no dishes matched `{question}` under your active safety profile."
+            )
+        await _emit(on_event, "token", {"text": reply})
+        return {
+            "messages": [*state["messages"], AIMessage(content=reply)],
+            "assistant_text": reply,
+            "tool_trace": trace,
+            "iteration": MAX_TOOL_ITERATIONS,
+            "provider": "deterministic-fallback",
+            "used_fallback": True,
+        }
+
     async def check_human_approval_gate(state: _GraphState) -> dict[str, Any]:
         """Deterministic app-code gate owning ALL ``place_order`` invocations."""
         cnf_id = state["pending_confirmation_id"]
         hv_step = state["pending_high_value_step"]
 
-        wants_confirm = action == "confirm_order" or (bool(cnf_id) and is_explicit_approval(user_message))
-        wants_reject = action == "cancel_preview" or (bool(cnf_id) and is_explicit_rejection(user_message))
+        wants_confirm = action == "confirm_order" or (
+            bool(cnf_id) and is_explicit_approval(user_message)
+        )
+        wants_reject = action == "cancel_preview" or (
+            bool(cnf_id) and is_explicit_rejection(user_message)
+        )
+
+        # Detour & tightening safety: any non-approval user turn voids the pending confirmation
+        # so a later bare "yes" cannot accidentally confirm an older preview.
+        detour_void: str | None = cnf_id if (cnf_id and not wants_confirm and not wants_reject) else None
 
         if wants_reject and cnf_id:
             reply = "Got it — I did not place the order. Your cart is untouched if you want to edit it."
@@ -320,6 +748,7 @@ async def run_genie_turn(
                 "assistant_text": reply,
                 "pending_confirmation_id": None,
                 "pending_high_value_step": 0,
+                "voided_confirmation_id": cnf_id,
             }
 
         if wants_confirm and not cnf_id:
@@ -403,6 +832,7 @@ async def run_genie_turn(
                 "tool_trace": [*state["tool_trace"], trace_entry],
                 "pending_confirmation_id": None,
                 "pending_high_value_step": 0,
+                "voided_confirmation_id": cnf_id,
             }
 
         # Deterministic "preview order" / "view cart" (never hits LLM or throws rate-limit errors).
@@ -413,13 +843,23 @@ async def run_genie_turn(
                     "from the Browse tab first."
                 )
                 await _emit(on_event, "token", {"text": reply})
-                return {"handled_by_gate": True, "assistant_text": reply}
-
-            if _VIEW_CART_ONLY_RE.search(user_message or ""):
-                await _emit(on_event, "token", {"text": f"Here is your current cart:\n\n{cart_summary}"})
                 return {
                     "handled_by_gate": True,
-                    "assistant_text": f"Here is your current cart:\n\n{cart_summary}",
+                    "assistant_text": reply,
+                    "pending_confirmation_id": None,
+                    "pending_high_value_step": 0,
+                    "voided_confirmation_id": detour_void,
+                }
+
+            if _VIEW_CART_ONLY_RE.search(user_message or ""):
+                reply = f"Here is your current cart:\n\n{cart_summary}"
+                await _emit(on_event, "token", {"text": reply})
+                return {
+                    "handled_by_gate": True,
+                    "assistant_text": reply,
+                    "pending_confirmation_id": None,
+                    "pending_high_value_step": 0,
+                    "voided_confirmation_id": detour_void,
                 }
 
             await _emit(on_event, "loading_stage", {"label": "Sealing your Trust Receipt"})
@@ -476,6 +916,7 @@ async def run_genie_turn(
                     "trust_receipt": receipt_obj,
                     "pending_confirmation_id": new_cnf_id,
                     "pending_high_value_step": new_hv_step,
+                    "voided_confirmation_id": detour_void,
                 }
             reply = str(prev_payload.get("message") or "Could not preview your order right now.")
             await _emit(on_event, "token", {"text": reply})
@@ -483,9 +924,12 @@ async def run_genie_turn(
                 "handled_by_gate": True,
                 "assistant_text": reply,
                 "tool_trace": [*state["tool_trace"], trace_entry],
+                "pending_confirmation_id": None,
+                "pending_high_value_step": 0,
+                "voided_confirmation_id": detour_void,
             }
 
-        # Deterministic multi-turn refinement over active search results (never resets state!).
+        # Deterministic multi-turn refinement over active search results (preserves session state).
         if prior_cards and not wants_confirm and not wants_reject and user_message:
             criteria = parse_refinement_request(user_message)
             if criteria.is_refinement:
@@ -496,6 +940,9 @@ async def run_genie_turn(
                     "handled_by_gate": True,
                     "assistant_text": refined.explanation,
                     "search_results": refined.cards,
+                    "pending_confirmation_id": None,
+                    "pending_high_value_step": 0,
+                    "voided_confirmation_id": detour_void,
                 }
 
         # Deterministic follow-up clarification with quick-reply chips (zero cart mutation!).
@@ -508,8 +955,18 @@ async def run_genie_turn(
                     "handled_by_gate": True,
                     "assistant_text": clarification.question,
                     "quick_replies": clarification.quick_replies,
+                    "pending_confirmation_id": None,
+                    "pending_high_value_step": 0,
+                    "voided_confirmation_id": detour_void,
                 }
 
+        if detour_void:
+            return {
+                "handled_by_gate": False,
+                "pending_confirmation_id": None,
+                "pending_high_value_step": 0,
+                "voided_confirmation_id": detour_void,
+            }
         return {"handled_by_gate": False}
 
     def route_after_gate(state: _GraphState) -> str:
@@ -520,7 +977,6 @@ async def run_genie_turn(
             result = await llm_router.ainvoke_with_tools(state["messages"], tool_specs)
         except LLMUnavailableError:
             # Never leak raw RateLimitError / provider errors to end users.
-            # Run a deterministic /mcp fallback so discovery & cart previews keep working!
             if state["trust_receipt"] is not None:
                 clean_reply = (
                     "Your Trust Receipt is ready below — review the verified details and "
@@ -535,17 +991,21 @@ async def run_genie_turn(
                     "used_fallback": True,
                 }
 
+            card_followup = await _run_card_followup_fallback(state)
+            if card_followup is not None:
+                return card_followup
+
             if state["search_results"] and any(
                 t.get("tool") == "search_restaurants" and t.get("status") == "ok"
                 for t in state["tool_trace"]
             ):
                 count = len(state["search_results"])
                 top = state["search_results"][0]
+                noun = "option" if count == 1 else "options"
                 clean_reply = (
-                    f"I found {count} safe option{'s' if count == 1 else ''} matching your "
-                    f"profile — starting with **{top.get('dish_name')}** at "
-                    f"**{top.get('restaurant_name')}** (₹{top.get('price')}). "
-                    "Swipe the cards below to compare or add to cart."
+                    f"I found {count} safe open {noun} matching your profile — starting with "
+                    f"**{top.get('dish_name')}** at **{top.get('restaurant_name')}** "
+                    f"(₹{top.get('price')}). Swipe the cards below to compare or add to cart."
                 )
                 await _emit(on_event, "token", {"text": clean_reply})
                 return {
@@ -556,7 +1016,7 @@ async def run_genie_turn(
                     "used_fallback": True,
                 }
 
-            fb_args = parse_fallback_search_args(user_message)
+            fb_args = parse_fallback_search_args(user_message, merged_constraints)
             await _emit(on_event, "loading_stage", {"label": "Lining up the best spots"})
             await _emit(
                 on_event,
@@ -591,23 +1051,7 @@ async def run_genie_turn(
             cards = flatten_search_results(fb_payload.get("restaurants") or [])
             if cards:
                 await _emit(on_event, "search_results", {"cards": cards})
-                top = cards[0]
-                parts: list[str] = []
-                if "max_price" in fb_args:
-                    parts.append(f"under ₹{fb_args['max_price']}")
-                if "min_spice" in fb_args:
-                    parts.append("spicy")
-                if "max_spice" in fb_args:
-                    parts.append("mild")
-                if "max_eta_minutes" in fb_args:
-                    parts.append(f"within {fb_args['max_eta_minutes']} min")
-                desc = " · ".join(parts) if parts else "matching your profile"
-                clean_reply = (
-                    f"Found **{len(cards)}** safe open option{'s' if len(cards) == 1 else ''} "
-                    f"({desc}) — starting with **{top['dish_name']}** at "
-                    f"**{top['restaurant_name']}** (₹{top['price']}, spice {top['spice_level']}/5, "
-                    f"~{top['eta_minutes']} min). Swipe below to compare or add to cart."
-                )
+                clean_reply = _format_fallback_found_reply(cards, fb_args, norm_lang)
             else:
                 alts = fb_payload.get("safe_alternatives") or []
                 if alts:
@@ -641,7 +1085,11 @@ async def run_genie_turn(
         ai_msg = result.message
         content_text = ai_msg.content if isinstance(ai_msg.content, str) else json.dumps(ai_msg.content)
         if not ai_msg.tool_calls and content_text:
-            await _emit(on_event, "token", {"text": content_text})
+            checked_text = enforce_anti_lie_guard(
+                content_text, order_placed=state["order_placed"], language=norm_lang
+            )
+            await _emit(on_event, "token", {"text": checked_text})
+            content_text = checked_text
 
         return {
             "messages": [*state["messages"], ai_msg],
@@ -677,6 +1125,31 @@ async def run_genie_turn(
             tool_name = str(call.get("name") or "")
             tool_args = dict(call.get("args") or {})
             call_id = str(call.get("id") or tool_name)
+
+            # Enforce persisted monotonic constraints on search_restaurants when LLM omits them.
+            if tool_name == "search_restaurants":
+                if (
+                    "max_price" not in tool_args
+                    and merged_constraints.get("max_price") is not None
+                ):
+                    tool_args["max_price"] = int(merged_constraints["max_price"])
+                if (
+                    "max_spice" not in tool_args
+                    and merged_constraints.get("max_spice") is not None
+                ):
+                    tool_args["max_spice"] = int(merged_constraints["max_spice"])
+                if (
+                    "min_spice" not in tool_args
+                    and merged_constraints.get("min_spice") is not None
+                ):
+                    tool_args["min_spice"] = int(merged_constraints["min_spice"])
+                if (
+                    "max_eta_minutes" not in tool_args
+                    and merged_constraints.get("max_eta_minutes") is not None
+                ):
+                    tool_args["max_eta_minutes"] = int(merged_constraints["max_eta_minutes"])
+                if merged_constraints.get("stricter_diet") == "jain":
+                    tool_args["jain_only"] = True
 
             stage_label = {
                 "search_restaurants": "Lining up the best spots",
@@ -805,6 +1278,7 @@ async def run_genie_turn(
         "trust_receipt": None,
         "pending_confirmation_id": pending_confirmation_id,
         "pending_high_value_step": pending_high_value_step,
+        "voided_confirmation_id": None,
         "order_placed": None,
         "search_results": prior_cards,
         "quick_replies": [],
@@ -817,10 +1291,6 @@ async def run_genie_turn(
     }
     final_state = await compiled.ainvoke(initial_state)
 
-    # Deterministic safety net: if the user gave actionable ordering constraints (e.g.,
-    # "a vegetarian dinner without dairy under 350" or "a dessert under 150"), is NOT in
-    # discovery-only mode, search_restaurants found valid safe matches, and the LLM stopped
-    # before staging a cart/preview, stage the #1 safe dish via real /mcp (never place_order!).
     tool_trace = list(final_state["tool_trace"])
     trust_receipt = final_state["trust_receipt"]
     cnf_id = final_state["pending_confirmation_id"]
@@ -932,6 +1402,13 @@ async def run_genie_turn(
                     await _emit(on_event, "token", {"text": extra_note})
                     assistant_text = f"{assistant_text}{extra_note}".strip()
 
+    # Final safety pass: never let any assistant message falsely claim an order was placed.
+    assistant_text = enforce_anti_lie_guard(
+        assistant_text,
+        order_placed=final_state["order_placed"],
+        language=norm_lang,
+    )
+
     return AgentTurnResult(
         assistant_text=assistant_text,
         tool_trace=tool_trace,
@@ -939,6 +1416,8 @@ async def run_genie_turn(
         trust_receipt=trust_receipt,
         pending_confirmation_id=cnf_id,
         pending_high_value_step=hv_step,
+        voided_confirmation_id=final_state["voided_confirmation_id"],
+        session_constraints=merged_constraints,
         order_placed=final_state["order_placed"],
         search_results=final_state["search_results"],
         quick_replies=final_state["quick_replies"],

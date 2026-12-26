@@ -1,4 +1,4 @@
-"""LLMRouter with 5-tier Gemini + Groq failover and per-key sliding-window rate limiting."""
+"""LLMRouter with recursive MCP schema sanitization, 5-tier failover, and rate limiting."""
 
 from __future__ import annotations
 
@@ -18,12 +18,15 @@ from app.config import get_settings
 
 logger = logging.getLogger(__name__)
 
-# Exact verified bare model IDs (no `models/` prefix), tried in strict failover order.
+# Exact bare model IDs (no `models/` prefix), tried in strict failover order.
+# Note: live Groq diagnostic confirmed `llama-3.3-70b-versatile` & `llama-3.1-8b-instant`
+# return 404 model_not_found on this account, while `openai/gpt-oss-120b` (1.37s) and
+# `openai/gpt-oss-20b` (2.20s) succeed with valid sanitized tool calls.
 PRIMARY_MODEL_NAME = "gemini-3.5-flash-lite"
 GEMINI_SECONDARY_MODEL_NAME = "gemini-3.5-flash"
 GEMINI_TERTIARY_MODEL_NAME = "gemini-2.5-flash"
-FALLBACK_MODEL_NAME = "llama-3.3-70b-versatile"
-GROQ_INSTANT_MODEL_NAME = "llama-3.1-8b-instant"
+FALLBACK_MODEL_NAME = "openai/gpt-oss-120b"
+GROQ_INSTANT_MODEL_NAME = "openai/gpt-oss-20b"
 
 _HARD_SKIP_SIGNALS = (
     "403",
@@ -42,6 +45,9 @@ _FALLBACK_SIGNALS = (
     "504",
     "not_found",
     "not found",
+    "model_not_found",
+    "malformed_function_call",
+    "malformed function call",
     "rate limit",
     "rate_limit",
     "ratelimit",
@@ -57,7 +63,27 @@ _FALLBACK_SIGNALS = (
     "badrequesterror",
 )
 _RATE_LIMIT_SIGNALS = ("429", "rate limit", "rate_limit", "ratelimit", "resource_exhausted")
-_TOOL_400_SIGNALS = ("badrequesterror", "tool_use_failed", "failed to call a function", "400")
+_TOOL_400_SIGNALS = (
+    "badrequesterror",
+    "tool_use_failed",
+    "failed to call a function",
+    "malformed_function_call",
+    "malformed function call",
+    "400",
+)
+
+_STRIP_SCHEMA_KEYS = frozenset(
+    {
+        "$defs",
+        "definitions",
+        "$schema",
+        "additionalProperties",
+        "title",
+        "default",
+        "examples",
+        "pattern",
+    }
+)
 
 
 class LLMUnavailableError(RuntimeError):
@@ -96,8 +122,86 @@ class SlidingWindowRateLimiter:
         return True
 
 
+def sanitize_schema_for_llm(
+    schema: dict[str, Any],
+    *,
+    allow_nullable: bool = True,
+) -> dict[str, Any]:
+    """Recursively sanitize a strict Pydantic/MCP JSON Schema for LLM tool-calling APIs.
+
+    Leaves the authoritative `/mcp` server schemas (`extra="forbid"` / `additionalProperties: false`)
+    completely untouched while preventing silent empty tool-calls / 400 errors in Gemini and Groq:
+      - resolves `$defs`/`definitions`/`$ref`
+      - flattens nullable `anyOf: [{"type": T}, {"type": "null"}]` into `{"type": T, "nullable": True}`
+        (or clean `{"type": T}` when `allow_nullable=False` for Groq's validator, which rejects
+        emitted `null` values when given OpenAPI `nullable: true`)
+      - strips unsupported metadata (`additionalProperties`, `$schema`, `title`, `default`, `examples`, `pattern`)
+    """
+    if not isinstance(schema, dict):
+        return schema
+
+    defs: dict[str, Any] = {}
+    raw_defs = schema.get("$defs")
+    if isinstance(raw_defs, dict):
+        defs.update(raw_defs)
+    raw_definitions = schema.get("definitions")
+    if isinstance(raw_definitions, dict):
+        defs.update(raw_definitions)
+
+    def _resolve(node: Any, seen_refs: frozenset[str]) -> Any:
+        if isinstance(node, list):
+            return [_resolve(item, seen_refs) for item in node]
+        if not isinstance(node, dict):
+            return node
+
+        ref = node.get("$ref")
+        if isinstance(ref, str) and ref.startswith("#/"):
+            target_name = ref.rsplit("/", 1)[-1]
+            if target_name in defs and target_name not in seen_refs:
+                merged = dict(defs[target_name])
+                for k, v in node.items():
+                    if k != "$ref":
+                        merged[k] = v
+                return _resolve(merged, seen_refs | {target_name})
+
+        out: dict[str, Any] = {}
+        any_of = node.get("anyOf")
+        if isinstance(any_of, list):
+            non_null = [
+                opt
+                for opt in any_of
+                if not (isinstance(opt, dict) and opt.get("type") == "null")
+            ]
+            has_null = len(non_null) < len(any_of)
+            if len(non_null) == 1 and isinstance(non_null[0], dict):
+                flattened = _resolve(non_null[0], seen_refs)
+                if isinstance(flattened, dict):
+                    out.update(flattened)
+                    if has_null and allow_nullable and "nullable" not in out:
+                        out["nullable"] = True
+            else:
+                out["anyOf"] = [_resolve(opt, seen_refs) for opt in any_of]
+
+        for key, value in node.items():
+            if key in _STRIP_SCHEMA_KEYS or key in ("$ref", "anyOf"):
+                continue
+            if key == "properties" and isinstance(value, dict):
+                out["properties"] = {
+                    prop_name: _resolve(prop_schema, seen_refs)
+                    for prop_name, prop_schema in value.items()
+                }
+            elif key == "items":
+                out["items"] = _resolve(value, seen_refs)
+            else:
+                out[key] = _resolve(value, seen_refs)
+        return out
+
+    sanitized = _resolve(schema, frozenset())
+    return sanitized if isinstance(sanitized, dict) else {"type": "object", "properties": {}}
+
+
 def is_fallback_worthy_error(exc: Exception) -> bool:
-    """Return True for transient quota, rate-limit, bad-model (400/404), timeout, or overload."""
+    """Return True for transient quota, rate-limit, bad-model/schema (400/404), timeout, or overload."""
     if isinstance(exc, TimeoutError):
         return True
     status_code = getattr(exc, "status_code", None)
@@ -114,17 +218,24 @@ def _extract_tokens(message: AIMessage) -> tuple[int, int]:
     return in_tok, out_tok
 
 
-def _to_tool_declarations(tool_specs: Sequence[Any]) -> list[dict[str, Any]]:
-    """Convert MCPToolSpec objects into portable function-calling tool schemas."""
+def _to_tool_declarations(
+    tool_specs: Sequence[Any],
+    *,
+    allow_nullable: bool = True,
+) -> list[dict[str, Any]]:
+    """Convert MCPToolSpec objects into sanitized, portable function-calling tool schemas."""
     declarations: list[dict[str, Any]] = []
     for spec in tool_specs:
+        raw_schema = spec.input_schema if isinstance(spec.input_schema, dict) else {}
         declarations.append(
             {
                 "type": "function",
                 "function": {
                     "name": spec.name,
                     "description": spec.description,
-                    "parameters": spec.input_schema,
+                    "parameters": sanitize_schema_for_llm(
+                        raw_schema, allow_nullable=allow_nullable
+                    ),
                 },
             }
         )
@@ -132,7 +243,7 @@ def _to_tool_declarations(tool_specs: Sequence[Any]) -> list[dict[str, Any]]:
 
 
 class LLMRouter:
-    """Routes tool-calling requests across 5 tiers (3 Gemini + 2 Groq) with fast failover."""
+    """Routes tool-calling requests across 5 tiers (3 Gemini + 2 Groq) with 6s fast failover."""
 
     def __init__(
         self,
@@ -141,8 +252,9 @@ class LLMRouter:
         fallback_llm: Any | None = None,
         gemini_api_key: str | None = None,
         groq_api_key: str | None = None,
-        max_retries_per_provider: int = 1,
-        retry_base_delay: float = 0.4,
+        max_retries_per_provider: int = 0,
+        retry_base_delay: float = 0.3,
+        per_tier_timeout_seconds: float = 6.0,
     ) -> None:
         settings = get_settings()
         if gemini_api_key is not None:
@@ -164,6 +276,7 @@ class LLMRouter:
         self._fallback_override = fallback_llm
         self._max_retries = max(0, max_retries_per_provider)
         self._retry_base_delay = max(0.0, retry_base_delay)
+        self._timeout = max(1.0, per_tier_timeout_seconds)
 
     def describe_providers(self) -> list[str]:
         """Return configured provider/model pairs in failover order (never exposes keys)."""
@@ -206,7 +319,7 @@ class LLMRouter:
                                 google_api_key=self._gemini_key,
                                 temperature=0.1,
                                 max_retries=0,
-                                timeout=15,
+                                timeout=self._timeout,
                             ),
                         )
                     )
@@ -230,7 +343,7 @@ class LLMRouter:
                                 api_key=self._groq_key,
                                 temperature=0.1,
                                 max_retries=0,
-                                timeout=15,
+                                timeout=self._timeout,
                             ),
                         )
                     )
@@ -242,8 +355,9 @@ class LLMRouter:
         messages: Sequence[BaseMessage],
         tool_specs: Sequence[Any],
     ) -> LLMCallResult:
-        """Invoke bound-tool LLMs across 5 tiers with fast failover and server-side logging."""
-        declarations = _to_tool_declarations(tool_specs)
+        """Invoke bound-tool LLMs across 5 tiers with fast 6s failover and server-side logging."""
+        gemini_declarations = _to_tool_declarations(tool_specs, allow_nullable=True)
+        groq_declarations = _to_tool_declarations(tool_specs, allow_nullable=False)
         providers = self._build_providers()
 
         if not providers:
@@ -254,10 +368,14 @@ class LLMRouter:
 
         last_exc: Exception | None = None
         for idx, (provider_name, model_name, llm) in enumerate(providers):
-            bound = llm.bind_tools(declarations) if declarations and hasattr(llm, "bind_tools") else llm
+            decls = groq_declarations if provider_name.startswith("groq") else gemini_declarations
+            bound = llm.bind_tools(decls) if decls and hasattr(llm, "bind_tools") else llm
             for attempt in range(self._max_retries + 1):
                 try:
-                    response = await bound.ainvoke(list(messages))
+                    response = await asyncio.wait_for(
+                        bound.ainvoke(list(messages)),
+                        timeout=self._timeout,
+                    )
                     if not isinstance(response, AIMessage):
                         response = AIMessage(content=str(response))
                     in_tok, out_tok = _extract_tokens(response)
@@ -284,7 +402,9 @@ class LLMRouter:
                     )
                     err_lower = f"{type(exc).__name__}: {exc}".lower()
                     if any(sig in err_lower for sig in _HARD_SKIP_SIGNALS):
-                        _provider_skip_until[provider_name] = time.monotonic() + _PROVIDER_COOLDOWN_SECONDS
+                        _provider_skip_until[provider_name] = (
+                            time.monotonic() + _PROVIDER_COOLDOWN_SECONDS
+                        )
                         break
 
                     has_next = idx + 1 < len(providers)
@@ -294,14 +414,12 @@ class LLMRouter:
                     is_tool_400 = status_code == 400 or any(
                         sig in err_lower for sig in _TOOL_400_SIGNALS
                     )
-                    # Fail over immediately across tiers when a fallback exists (429/400/404/timeout).
                     if has_next and (is_fallback_worthy_error(exc) or is_rate_limit or is_tool_400):
                         break
-                    # Only retry briefly on the final tier for transient rate limits / tool 400s.
                     can_retry = attempt < self._max_retries and (is_rate_limit or is_tool_400)
                     if can_retry:
-                        delay = self._retry_base_delay * (2**attempt) + random.uniform(0.1, 0.3)
-                        await asyncio.sleep(min(delay, 1.5))
+                        delay = self._retry_base_delay * (2**attempt) + random.uniform(0.05, 0.2)
+                        await asyncio.sleep(min(delay, 1.0))
                         continue
 
                     if has_next:

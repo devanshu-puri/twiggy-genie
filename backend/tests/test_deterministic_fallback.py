@@ -92,8 +92,8 @@ def test_describe_providers_reports_independent_quota_buckets() -> None:
         "gemini:gemini-3.5-flash-lite",
         "gemini-3.5-flash:gemini-3.5-flash",
         "gemini-2.5-flash:gemini-2.5-flash",
-        "groq:llama-3.3-70b-versatile",
-        "groq-instant:llama-3.1-8b-instant",
+        "groq:openai/gpt-oss-120b",
+        "groq-instant:openai/gpt-oss-20b",
     ]
 
 

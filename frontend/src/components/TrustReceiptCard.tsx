@@ -8,7 +8,7 @@ interface Props {
   highValueStep: number;
   isActive: boolean;
   busy: boolean;
-  onConfirm: () => void;
+  onConfirm: (confirmationId: string) => void;
   onCancel: () => void;
 }
 
@@ -213,8 +213,8 @@ export default function TrustReceiptCard({
               <LiquidGlassButton
                 shape="pill"
                 variant="light-brand"
-                disabled={busy}
-                onClick={onConfirm}
+                disabled={busy || !isActive}
+                onClick={() => onConfirm(receipt.confirmation_id)}
                 className="flex-1"
               >
                 <ShieldCheck className="h-3.5 w-3.5 text-[#0B0C10]" />

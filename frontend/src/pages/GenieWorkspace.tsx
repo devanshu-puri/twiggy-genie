@@ -88,6 +88,7 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
   const [language, setLanguage] = useState<LanguageCode>(() => loadStoredLanguage());
   const [chatSessions, setChatSessions] = useState<ChatSessionSummary[]>([]);
   const orderStreamAbort = useRef<AbortController | null>(null);
+  const chatStreamAbort = useRef<AbortController | null>(null);
   const sessionStorageKey = `twiggy_active_session_${auth.user.id}`;
 
   const hydrateSessionDetail = useCallback((detail: ChatSessionDetail) => {
@@ -310,8 +311,17 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
     return () => controller.abort();
   }, [auth.token, activeOrder?.order_id]);
 
+  const handleStopStreaming = useCallback(() => {
+    chatStreamAbort.current?.abort();
+    chatStreamAbort.current = null;
+    setStreaming(false);
+    setAgentState("thinking");
+    setLoadingStage("Stopped");
+  }, []);
+
   const handleSend = useCallback(
     async (text: string) => {
+      if (streaming) return;
       const userBubble: ChatBubble = {
         id: `u-${Date.now()}`,
         role: "user",
@@ -330,6 +340,10 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
       setAgentState(wantsPreview ? "sealing_cart" : "thinking");
       setLoadingStage(wantsPreview ? "Sealing Trust Receipt" : "Thinking");
       setStreaming(true);
+
+      chatStreamAbort.current?.abort();
+      const abortCtrl = new AbortController();
+      chatStreamAbort.current = abortCtrl;
 
       try {
         await streamChat(
@@ -435,16 +449,31 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
               setMessages((prev) =>
                 prev.map((m) =>
                   m.id === assistantId
-                    ? { ...m, content: String(data.message ?? "Genie encountered an error.") }
+                    ? {
+                        ...m,
+                        content: String(data.message ?? "Genie encountered an error."),
+                        isError: true,
+                        retryText: text,
+                      }
                     : m,
                 ),
               );
             }
           },
-          undefined,
-          { activeResults, selectedContext },
+          abortCtrl.signal,
+          { activeResults, selectedContext, language },
         );
       } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") {
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === assistantId && !m.content
+                ? { ...m, content: "Stopped.", isError: true, retryText: text }
+                : m,
+            ),
+          );
+          return;
+        }
         if (err instanceof AuthExpiredError) {
           onSignOut();
           return;
@@ -452,17 +481,36 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
         setMessages((prev) =>
           prev.map((m) =>
             m.id === assistantId
-              ? { ...m, content: err instanceof Error ? err.message : "Could not reach Genie." }
+              ? {
+                  ...m,
+                  content:
+                    err instanceof Error ? err.message : "Could not reach Genie right now.",
+                  isError: true,
+                  retryText: text,
+                }
               : m,
           ),
         );
       } finally {
+        if (chatStreamAbort.current === abortCtrl) {
+          chatStreamAbort.current = null;
+        }
         setStreaming(false);
         void refreshCartAndOrders();
         void refreshSessions();
       }
     },
-    [auth.token, sessionId, activeResults, selectedContext, refreshCartAndOrders, refreshSessions, onSignOut],
+    [
+      auth.token,
+      sessionId,
+      activeResults,
+      selectedContext,
+      language,
+      streaming,
+      refreshCartAndOrders,
+      refreshSessions,
+      onSignOut,
+    ],
   );
 
   const handleResetChat = useCallback(() => {
@@ -521,11 +569,20 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
     [auth.token, handleSend],
   );
 
-  const handleConfirmAction = async (action: "confirm_order" | "cancel_preview") => {
-    if (!sessionId) return;
+  const handleConfirmAction = async (
+    action: "confirm_order" | "cancel_preview",
+    confirmationId?: string,
+  ) => {
+    if (!sessionId || confirmBusy || streaming) return;
     setConfirmBusy(true);
     try {
-      const resp = await confirmPendingOrder(auth.token, sessionId, action);
+      const resp = await confirmPendingOrder(
+        auth.token,
+        sessionId,
+        action,
+        confirmationId ?? pendingConfirmationId,
+        language,
+      );
       setPendingConfirmationId(resp.pending_confirmation_id);
       setPendingHighValueStep(resp.pending_high_value_step);
       setMessages((prev) => [
@@ -745,7 +802,9 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
             onAskMoreDish={handleAskMoreDish}
             onAddCardToCart={(card) => void handleAddCardToCart(card)}
             onSend={(text) => void handleSend(text)}
-            onConfirm={() => void handleConfirmAction("confirm_order")}
+            onStop={handleStopStreaming}
+            onRetry={(retryText) => void handleSend(retryText)}
+            onConfirm={(cnfId) => void handleConfirmAction("confirm_order", cnfId)}
             onCancelPreview={() => void handleConfirmAction("cancel_preview")}
             contextChips={bentoPrompts}
             suggestionRow1={catalogSuggestions.row1}
