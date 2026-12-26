@@ -501,6 +501,23 @@ async function consumeSseStream(
   }
 }
 
+export type UIPhase =
+  | "IDLE"
+  | "BROWSING"
+  | "CART_READY"
+  | "CONFLICT"
+  | "AWAITING_CONFIRM"
+  | "ORDER_ACTIVE";
+
+export type UIAction =
+  | { type: "preview_order" }
+  | { type: "confirm_order"; confirmation_id?: string; high_value_confirmed?: boolean }
+  | { type: "cancel_preview" }
+  | { type: "track_order"; order_id: string }
+  | { type: "cancel_order"; order_id: string }
+  | { type: "clear_cart" }
+  | { type: "replace_cart"; dish_id: string; quantity: number };
+
 export interface SearchResultCard {
   restaurant_id: string;
   restaurant_name: string;
@@ -538,6 +555,7 @@ export async function streamChat(
   options?: {
     activeResults?: SearchResultCard[];
     selectedContext?: SelectedContext | null;
+    uiAction?: UIAction | null;
     language?: string;
   },
 ): Promise<void> {
@@ -554,6 +572,7 @@ export async function streamChat(
         session_id: sessionId,
         active_results: options?.activeResults,
         selected_context: options?.selectedContext ?? null,
+        ui_action: options?.uiAction ?? null,
         language: options?.language ?? "en",
       }),
       signal,

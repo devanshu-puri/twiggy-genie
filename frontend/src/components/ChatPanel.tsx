@@ -23,6 +23,8 @@ import {
   type SelectedContext,
   type ToolTraceEntry,
   type TrustReceiptPayload,
+  type UIAction,
+  type UIPhase,
 } from "../lib/api";
 import { trOrderStatus } from "../lib/i18nEnums";
 import { useLanguage } from "../lib/LanguageContext";
@@ -35,7 +37,7 @@ import {
   speakText,
   stopSpeech,
 } from "../lib/voice";
-import AgentStatusPill, { type AgentPillState } from "./AgentStatusPill";
+import { type AgentPillState } from "./AgentStatusPill";
 import LanguageWheelPicker from "./LanguageWheelPicker";
 import LiquidGlassButton from "./LiquidGlassButton";
 import LoadingSkeleton from "./LoadingSkeleton";
@@ -144,14 +146,21 @@ interface Props {
   selectedContext: SelectedContext | null;
   onClearContext: () => void;
   onAskMoreDish: (card: SearchResultCard, question: string) => void;
-  onAddCardToCart: (card: SearchResultCard) => void;
-  onSend: (text: string) => void;
+  onAddCardToCart: (card: SearchResultCard, quantity: number) => void;
+  onSend: (text: string, uiAction?: UIAction) => void;
   onStop?: () => void;
   onRetry?: (retryText: string) => void;
   onConfirm: (confirmationId: string) => void;
   onCancelPreview: () => void;
   activeOrder?: Order | null;
   onFocusOrderTracker?: () => void;
+  uiPhase?: UIPhase;
+  suggestedQuantity?: number;
+  cartItemCount?: number;
+  cartQtyByDish?: Record<string, number>;
+  placedConfirmationIds?: string[];
+  conflictDish?: { dish_id: string; dish_name: string; quantity: number } | null;
+  onResolveConflict?: (replace: boolean) => void;
   contextChips?: string[];
   suggestionRow1?: string[];
   suggestionRow2?: string[];
@@ -342,6 +351,13 @@ export default function ChatPanel({
   onCancelPreview,
   activeOrder = null,
   onFocusOrderTracker,
+  uiPhase = "IDLE",
+  suggestedQuantity = 1,
+  cartItemCount = 0,
+  cartQtyByDish = {},
+  placedConfirmationIds = [],
+  conflictDish = null,
+  onResolveConflict,
   suggestionRow1,
   suggestionRow2,
   mobileMiniCartBar,
@@ -866,8 +882,13 @@ export default function ChatPanel({
                       cards={msg.searchResults}
                       busy={streaming || confirmBusy}
                       authToken={authToken}
+                      suggestedQuantity={suggestedQuantity}
+                      cartQtyByDish={cartQtyByDish}
                       onAskMoreDish={onAskMoreDish}
                       onAddToCart={onAddCardToCart}
+                      onPreviewOrder={() =>
+                        onSend("Preview Trust Receipt", { type: "preview_order" })
+                      }
                     />
                   </div>
                 ) : null}
@@ -894,10 +915,18 @@ export default function ChatPanel({
                       receipt={msg.trustReceipt}
                       highValueStep={pendingHighValueStep}
                       isActive={pendingConfirmationId === msg.trustReceipt.confirmation_id}
+                      receiptState={
+                        placedConfirmationIds.includes(msg.trustReceipt.confirmation_id)
+                          ? "PLACED"
+                          : pendingConfirmationId === msg.trustReceipt.confirmation_id
+                            ? "ACTIVE"
+                            : "SUPERSEDED"
+                      }
                       busy={confirmBusy || streaming}
                       authToken={authToken}
                       onConfirm={onConfirm}
                       onCancel={onCancelPreview}
+                      onFocusOrderTracker={onFocusOrderTracker}
                     />
                   </div>
                 ) : null}
@@ -954,23 +983,130 @@ export default function ChatPanel({
                   </div>
                 ) : null}
 
-                {/* Contextual localized zero-dead-end follow-up chips under the latest assistant bubble */}
+                {/* Strict ui_phase-driven quick-reply chips (never illogical!) */}
                 {msg.role === "assistant" &&
                 !streaming &&
                 !msg.isError &&
                 !msg.trustReceipt &&
                 !(msg.quickReplies && msg.quickReplies.length > 0) &&
                 msg.content &&
-                msg.id === messages[messages.length - 1]?.id ? (
+                msg.id === messages[messages.length - 1]?.id &&
+                uiPhase !== "AWAITING_CONFIRM" ? (
                   <div className="mt-2 flex flex-wrap gap-1.5">
                     {(() => {
+                      const chipClass =
+                        "cursor-pointer rounded-full border border-white/[0.09] bg-white/[0.04] px-3 py-1 text-xs text-white/80 transition hover:border-[#FC8019]/45 hover:bg-[#FC8019]/12 hover:text-white";
+                      if (uiPhase === "CONFLICT" && conflictDish && onResolveConflict) {
+                        return (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => onResolveConflict(true)}
+                              className="cursor-pointer rounded-full border border-[#FC8019]/50 bg-[#FC8019]/18 px-3 py-1 text-xs font-semibold text-[#FFD1B3] transition hover:bg-[#FC8019]/28"
+                            >
+                              Replace cart ({conflictDish.dish_name})
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onResolveConflict(false)}
+                              className={chipClass}
+                            >
+                              Keep current cart
+                            </button>
+                          </>
+                        );
+                      }
+                      if (uiPhase === "ORDER_ACTIVE" && activeOrder) {
+                        return (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onSend("Track order", {
+                                  type: "track_order",
+                                  order_id: activeOrder.order_id,
+                                })
+                              }
+                              className={chipClass}
+                            >
+                              {t.liveOrderTracker}
+                            </button>
+                            {activeOrder.can_cancel ? (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onSend("Cancel order", {
+                                    type: "cancel_order",
+                                    order_id: activeOrder.order_id,
+                                  })
+                                }
+                                className={chipClass}
+                              >
+                                {t.cancelOrder}
+                              </button>
+                            ) : null}
+                            <button
+                              type="button"
+                              onClick={() => onResetChat?.()}
+                              className={chipClass}
+                            >
+                              {t.newChat}
+                            </button>
+                          </>
+                        );
+                      }
+                      if (uiPhase === "CART_READY") {
+                        return (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onSend("Preview Trust Receipt", { type: "preview_order" })
+                              }
+                              className="cursor-pointer rounded-full border border-[#FC8019]/45 bg-[#FC8019]/15 px-3 py-1 text-xs font-semibold text-[#FFD1B3] transition hover:bg-[#FC8019]/25"
+                            >
+                              {t.previewTrustReceipt}
+                            </button>
+                            {cartItemCount === 1 ? (
+                              <button
+                                type="button"
+                                onClick={() => onSend("Make it two")}
+                                className={chipClass}
+                              >
+                                {t.followUpNormal[0] ?? "Make it two"}
+                              </button>
+                            ) : null}
+                            <button
+                              type="button"
+                              onClick={() => onSend("Clear cart", { type: "clear_cart" })}
+                              className={chipClass}
+                            >
+                              Clear cart
+                            </button>
+                          </>
+                        );
+                      }
+                      if (uiPhase === "BROWSING") {
+                        return ["Something less spicy", "Cheaper options", "Faster delivery"].map(
+                          (chip) => (
+                            <button
+                              key={chip}
+                              type="button"
+                              onClick={() => onSend(chip)}
+                              className={chipClass}
+                            >
+                              {chip}
+                            </button>
+                          ),
+                        );
+                      }
                       const pack = LOCALIZED_FOLLOW_UPS[language] ?? LOCALIZED_FOLLOW_UPS.en;
                       const isEmptyReply =
                         /no\s+(?:matching|open|safe|dishes|restaurants)|couldn'?t\s+find|0\s+matches|none\s+matched|not\s+available|adjust|try\s+a\s+higher/i.test(
                           msg.content,
                         );
-                      const chips = isEmptyReply ? pack.empty(userCity) : pack.normal;
-                      return chips.map((chip) => (
+                      if (!isEmptyReply) return null;
+                      return pack.empty(userCity).map((chip) => (
                         <button
                           key={chip}
                           type="button"
@@ -981,7 +1117,7 @@ export default function ChatPanel({
                               onSend(chip);
                             }
                           }}
-                          className="cursor-pointer rounded-full border border-white/[0.09] bg-white/[0.04] px-3 py-1 text-xs text-white/80 transition hover:border-[#FC8019]/45 hover:bg-[#FC8019]/12 hover:text-white"
+                          className={chipClass}
                         >
                           {chip}
                         </button>
@@ -1033,12 +1169,6 @@ export default function ChatPanel({
       ) : null}
 
       <div className="mx-auto w-full max-w-3xl shrink-0 px-1 pt-2 sm:px-2">
-        {streaming && messages.some((m) => m.role === "assistant" && m.content) ? (
-          <div className="mb-2.5">
-            <AgentStatusPill state={agentState} label={loadingStage || undefined} compact />
-          </div>
-        ) : null}
-
         {mobileMiniCartBar}
 
         <div className="flex items-center gap-2.5">

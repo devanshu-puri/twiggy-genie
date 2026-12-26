@@ -94,10 +94,11 @@ def _sse_frame(event: str, payload: dict[str, Any]) -> str:
 
 
 class ChatStreamRequest(BaseModel):
-    message: str = Field(..., min_length=1, max_length=2000)
+    message: str = Field(default="", max_length=2000)
     session_id: str | None = Field(default=None, max_length=64)
     active_results: list[dict[str, Any]] | None = None
     selected_context: dict[str, Any] | None = None
+    ui_action: dict[str, Any] | None = None
     language: Literal["en", "hi", "kn", "te", "ta"] = "en"
 
 
@@ -448,16 +449,25 @@ async def chat_stream(
             detail={"code": "ERR_RATE_LIMITED", "message": "Too many messages. Wait a moment."},
         )
 
+    if not payload.message.strip() and not payload.ui_action:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={"code": "ERR_EMPTY_REQUEST", "message": "Provide a message or ui_action."},
+        )
+
     assert credentials is not None
     raw_bearer = credentials.credentials
     mcp_url = _resolve_self_mcp_url(request)
+    effective_message = payload.message.strip() or (
+        f"[{payload.ui_action.get('type')}]" if payload.ui_action else ""
+    )
     chat_session = await _get_or_create_chat_session(
-        db, current_user.id, payload.session_id, payload.message
+        db, current_user.id, payload.session_id, effective_message
     )
     history = await _load_history(db, chat_session.id)
     memory = await _build_order_memory_summary(db, current_user.id)
 
-    db.add(ChatMessage(session_id=chat_session.id, role="user", content=payload.message))
+    db.add(ChatMessage(session_id=chat_session.id, role="user", content=effective_message))
     await db.commit()
 
     profile_dict = {
@@ -517,12 +527,17 @@ async def chat_stream(
                         active_search_results=active_cards,
                         selected_context=payload.selected_context,
                         session_constraints=existing_constraints,
+                        ui_action=payload.ui_action,
                         language=payload.language,
                         on_event=on_event,
                     )
-                    if result.search_results:
-                        _SESSION_ACTIVE_RESULTS[session_id] = result.search_results
-                    _SESSION_CONSTRAINTS[session_id] = result.session_constraints
+                    if result.reset_session_constraints:
+                        _SESSION_CONSTRAINTS.pop(session_id, None)
+                        _SESSION_ACTIVE_RESULTS.pop(session_id, None)
+                    else:
+                        _SESSION_CONSTRAINTS[session_id] = result.session_constraints
+                        if result.search_results:
+                            _SESSION_ACTIVE_RESULTS[session_id] = result.search_results
                     if result.voided_confirmation_id:
                         await _void_confirmation_in_db(db, user_id, result.voided_confirmation_id)
                     refreshed = await db.get(ChatSession, session_id)
@@ -537,6 +552,8 @@ async def chat_stream(
                         "trust_receipt": result.trust_receipt,
                         "security_notices": result.security_events or [],
                         "confirmation_id": result.pending_confirmation_id,
+                        "ui_phase": result.ui_phase,
+                        "suggested_quantity": result.suggested_quantity,
                     }
                     db.add(
                         ChatMessage(
@@ -557,8 +574,11 @@ async def chat_stream(
                                 "session_id": session_id,
                                 "pending_confirmation_id": result.pending_confirmation_id,
                                 "pending_high_value_step": result.pending_high_value_step,
+                                "ui_phase": result.ui_phase,
+                                "suggested_quantity": result.suggested_quantity,
                                 "search_results": result.search_results,
                                 "quick_replies": result.quick_replies,
+                                "order_placed": result.order_placed,
                                 "provider": result.provider,
                                 "model": result.model,
                                 "used_fallback": result.used_fallback,
@@ -667,6 +687,9 @@ async def confirm_pending_order(
             language=payload.language,
         )
 
+        if result.reset_session_constraints:
+            _SESSION_CONSTRAINTS.pop(chat_session.id, None)
+            _SESSION_ACTIVE_RESULTS.pop(chat_session.id, None)
         if result.voided_confirmation_id:
             await _void_confirmation_in_db(db, current_user.id, result.voided_confirmation_id)
         chat_session.pending_confirmation_id = result.pending_confirmation_id
@@ -681,6 +704,8 @@ async def confirm_pending_order(
                 metadata_json={
                     "tool_calls": result.tool_trace or [],
                     "confirmation_id": result.pending_confirmation_id,
+                    "ui_phase": result.ui_phase,
+                    "suggested_quantity": result.suggested_quantity,
                 },
             )
         )
@@ -692,6 +717,8 @@ async def confirm_pending_order(
             "tool_trace": result.tool_trace,
             "pending_confirmation_id": result.pending_confirmation_id,
             "pending_high_value_step": result.pending_high_value_step,
+            "ui_phase": result.ui_phase,
+            "suggested_quantity": result.suggested_quantity,
             "order_placed": result.order_placed,
         }
 

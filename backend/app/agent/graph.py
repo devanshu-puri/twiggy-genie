@@ -324,21 +324,63 @@ _ACTIONABLE_ORDER_RE = re.compile(
     r"\b(?:order|get\s+me|pack|buy|send\s+me|for\s+two|for\s+\d+)\b",
     re.IGNORECASE,
 )
-_FOR_QTY_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5}
+_FOR_QTY_WORDS = {
+    "one": 1,
+    "ek": 1,
+    "two": 2,
+    "do": 2,
+    "three": 3,
+    "teen": 3,
+    "four": 4,
+    "char": 4,
+    "five": 5,
+    "paanch": 5,
+    "panch": 5,
+    "six": 6,
+    "seven": 7,
+    "eight": 8,
+    "nine": 9,
+    "ten": 10,
+    "das": 10,
+}
+
+
+def extract_requested_quantity(text: str) -> int | None:
+    """Parse explicit requested dish quantity (1..50) from natural English/Hinglish text."""
+    cleaned = (text or "").strip()
+    if not cleaned:
+        return None
+    patterns = (
+        r"\bfor\s+(\d{1,2})\s*(?:people|persons|guests|members|folks)?\b",
+        r"\bmake\s+it\s+(\d{1,2})\b",
+        r"\b(\d{1,2})\s*(?:plates?|bowls?|orders?|boxes?|pcs?|pieces?|servings?|pax)\b",
+        r"\b(?:order|get\s+me|pack|buy|send\s+me|want|need|add)\s+(\d{1,2})\b",
+        r"\b(\d{1,2})\s+(?:paneer|chicken|veg|jain|butter|kadhai|kadai|masala|biryani|dosa|idli|vada|naan|roti|paratha|roll|fried|noodle|samosa|bhel|puri|dessert|gulab|rasmalai)\b",
+    )
+    for pat in patterns:
+        m = re.search(pat, cleaned, re.IGNORECASE)
+        if m:
+            return max(1, min(50, int(m.group(1))))
+    word_pat = "|".join(_FOR_QTY_WORDS.keys())
+    m_word = re.search(
+        rf"\b(?:for|make\s+it|order|get\s+me)?\s*({word_pat})\s*(?:people|persons|plates?|bowls?|biryanis?|dosas?|orders?)?\b",
+        cleaned,
+        re.IGNORECASE,
+    )
+    if m_word:
+        word = m_word.group(1).lower()
+        # Require unit/verb context for "one"/"two" unless preceded by "for"/"make it".
+        if word in ("one", "ek") and not re.search(
+            r"\b(?:for|make\s+it|plate|bowl|order)\b", cleaned, re.IGNORECASE
+        ):
+            return None
+        return _FOR_QTY_WORDS[word]
+    return None
 
 
 def _extract_requested_qty(text: str) -> int:
-    """Infer explicit quantity for auto-staging (e.g., 'for two' -> 2, '10 paneer' -> 10)."""
-    m_for_word = re.search(r"\bfor\s+(one|two|three|four|five)\b", text or "", re.IGNORECASE)
-    if m_for_word:
-        return _FOR_QTY_WORDS[m_for_word.group(1).lower()]
-    m_for_num = re.search(r"\bfor\s+(\d{1,2})\b", text or "", re.IGNORECASE)
-    if m_for_num:
-        return max(1, min(20, int(m_for_num.group(1))))
-    m_lead_qty = re.search(r"\b(?:order|get\s+me|pack|buy)\s+(\d{1,2})\b", text or "", re.IGNORECASE)
-    if m_lead_qty:
-        return max(1, min(20, int(m_lead_qty.group(1))))
-    return 1
+    """Infer explicit quantity for auto-staging (defaults to 1)."""
+    return extract_requested_quantity(text) or 1
 
 
 def _is_actionable_order_intent(text: str) -> bool:
@@ -348,8 +390,14 @@ def _is_actionable_order_intent(text: str) -> bool:
 
 
 _PREVIEW_CART_RE = re.compile(
-    r"^\s*(?:please\s+)?(?:preview(?:\s+my)?\s+(?:order|cart)|show(?:\s+the)?\s+trust\s+receipt|"
-    r"view(?:\s+my)?\s+cart|check(?:\s+my)?\s+cart|checkout|show\s+cart)\s*[?.!]*\s*$",
+    r"(?:^\s*(?:please\s+)?(?:preview(?:\s+my)?\s+(?:order|cart)|show(?:\s+the)?\s+trust\s+receipt|"
+    r"view(?:\s+my)?\s+cart|check(?:\s+my)?\s+cart|checkout|show\s+cart|show\s+bill|"
+    r"e[\s-]?bill|trust\s+receipt|preview)\s*[?.!]*\s*$)|"
+    r"\b(?:preview\s+(?:my\s+)?(?:cart|order)|trust\s+receipt|e[\s-]?bill|show\s+(?:the\s+)?bill)\b",
+    re.IGNORECASE,
+)
+_RESET_ORDER_RE = re.compile(
+    r"^\s*(?:start\s+(?:a\s+)?new\s+order|new\s+order|clear\s+(?:my\s+)?cart|reset\s+order)\s*[.!?]*\s*$",
     re.IGNORECASE,
 )
 _VIEW_CART_ONLY_RE = re.compile(r"\b(?:view|check|show)\s+(?:my\s+)?cart\b", re.IGNORECASE)
@@ -432,6 +480,10 @@ def extract_turn_constraints(text: str) -> dict[str, Any]:
     elif re.search(r"\beggetarian\b", lower):
         delta["stricter_diet"] = "eggetarian"
 
+    req_qty = extract_requested_quantity(text)
+    if req_qty is not None:
+        delta["requested_quantity"] = req_qty
+
     return delta
 
 
@@ -458,6 +510,9 @@ def merge_session_constraints(
 
     if "max_eta_minutes" in delta:
         merged["max_eta_minutes"] = int(delta["max_eta_minutes"])
+
+    if "requested_quantity" in delta:
+        merged["requested_quantity"] = max(1, min(50, int(delta["requested_quantity"])))
 
     if "max_spice" in delta:
         merged["max_spice"] = int(delta["max_spice"])
@@ -579,6 +634,9 @@ class AgentTurnResult:
     pending_high_value_step: int = 0
     voided_confirmation_id: str | None = None
     session_constraints: dict[str, Any] = field(default_factory=dict)
+    reset_session_constraints: bool = False
+    ui_phase: str = "IDLE"
+    suggested_quantity: int = 1
     order_placed: dict[str, Any] | None = None
     search_results: list[dict[str, Any]] = field(default_factory=list)
     quick_replies: list[str] = field(default_factory=list)
@@ -629,27 +687,30 @@ async def run_genie_turn(
     active_search_results: list[dict[str, Any]] | None = None,
     selected_context: dict[str, Any] | None = None,
     session_constraints: dict[str, Any] | None = None,
+    ui_action: dict[str, Any] | None = None,
     language: str = "en",
     on_event: EventCallback | None = None,
 ) -> AgentTurnResult:
-    """Execute one Genie turn over real /mcp with deterministic safety & approval gates."""
+    """Execute one Genie turn over real /mcp with deterministic state-machine gates."""
 
     city = str(profile_dict.get("city") or "Bengaluru")
     diet = str(profile_dict.get("diet") or "veg")
     profile_allergens = [str(a) for a in (profile_dict.get("allergens") or [])]
     norm_lang = language if language in ("en", "hi", "kn", "te", "ta") else "en"
+    action_type = str((ui_action or {}).get("type") or action or "").strip()
 
     # Extract and monotonically merge turn-stated constraints (allergens/diet can only tighten).
-    turn_delta = extract_turn_constraints(user_message) if not action else {}
+    turn_delta = extract_turn_constraints(user_message) if not action_type else {}
     merged_constraints, _tightened = merge_session_constraints(
         session_constraints,
         turn_delta,
         profile_diet=diet,
         profile_allergens=profile_allergens,
     )
+    suggested_qty = int(merged_constraints.get("requested_quantity") or 1)
 
     # Instant pure greeting short-circuit (<100ms, 0 tools, 0 dish cards).
-    if not action and is_pure_greeting(user_message):
+    if not action_type and is_pure_greeting(user_message):
         reply = _greeting_reply(user_message, norm_lang, city, diet)
         await _emit(on_event, "token", {"text": reply})
         voided_id = pending_confirmation_id if pending_confirmation_id else None
@@ -659,19 +720,24 @@ async def run_genie_turn(
             pending_high_value_step=0,
             voided_confirmation_id=voided_id,
             session_constraints=merged_constraints,
+            ui_phase="IDLE",
+            suggested_quantity=suggested_qty,
+            search_results=[],
             provider="greeting-guard",
         )
 
     await _emit(on_event, "loading_stage", {"label": "Finding places for you"})
     cart_is_empty = True
+    cart_items: list[dict[str, Any]] = []
     try:
         cart_res = await mcp_client.call_llm_tool("view_cart", {})
         cart_data = cart_res.data
-        if cart_data.get("items"):
+        cart_items = list(cart_data.get("items") or [])
+        if cart_items:
             cart_is_empty = False
             item_bits = [
                 f"{it['quantity']}x {it['name']} ({it['dish_id']}, INR {it['unit_price']})"
-                for it in cart_data["items"]
+                for it in cart_items
             ]
             cart_summary = (
                 f"{cart_data.get('restaurant_name')} ({cart_data.get('restaurant_id')}): "
@@ -682,6 +748,255 @@ async def run_genie_turn(
             cart_summary = "Empty cart."
     except Exception:  # noqa: BLE001
         cart_summary = "Cart unavailable."
+
+    # Helper to run deterministic preview_order directly over /mcp (cards=[] always).
+    async def _run_direct_preview(void_id: str | None) -> AgentTurnResult:
+        if cart_is_empty:
+            reply = _localized_gate_text("empty_cart", norm_lang)
+            await _emit(on_event, "token", {"text": reply})
+            return AgentTurnResult(
+                assistant_text=reply,
+                pending_confirmation_id=None,
+                pending_high_value_step=0,
+                voided_confirmation_id=void_id,
+                session_constraints=merged_constraints,
+                ui_phase="IDLE",
+                suggested_quantity=suggested_qty,
+                search_results=[],
+                provider="state-machine",
+            )
+        await _emit(on_event, "loading_stage", {"label": "Verifying Trust Receipt..."})
+        await _emit(
+            on_event,
+            "tool_call",
+            {"tool": "preview_order", "arguments": {}, "source": "ui_action"},
+        )
+        prev_res = await mcp_client.call_llm_tool("preview_order", {})
+        prev_payload = prev_res.data
+        trace_entry = {
+            "tool": "preview_order",
+            "arguments": {},
+            "status": prev_payload.get("status", "ok"),
+            "error_code": prev_payload.get("error_code"),
+            "latency_ms": prev_res.latency_ms,
+            "source": "ui_action",
+            "summary": prev_payload.get("confirmation_id") or prev_payload.get("message"),
+        }
+        await _emit(
+            on_event,
+            "tool_result",
+            {"tool": "preview_order", "latency_ms": prev_res.latency_ms, "result": prev_payload},
+        )
+        if prev_payload.get("status") == "ok":
+            new_cnf_id = prev_payload.get("confirmation_id")
+            new_hv_step = 1 if prev_payload.get("requires_high_value_reconfirm") else 0
+            receipt_obj = {
+                "confirmation_id": new_cnf_id,
+                "expires_at": prev_payload.get("expires_at"),
+                "restaurant_id": prev_payload.get("restaurant_id"),
+                "restaurant_name": prev_payload.get("restaurant_name"),
+                "delivery_address": prev_payload.get("delivery_address"),
+                "items": prev_payload.get("items") or [],
+                "subtotal": prev_payload.get("subtotal", 0),
+                "delivery_fee": prev_payload.get("delivery_fee", 0),
+                "total": prev_payload.get("total", 0),
+                "estimated_eta_minutes": prev_payload.get("estimated_eta_minutes", 0),
+                "requires_high_value_reconfirm": bool(
+                    prev_payload.get("requires_high_value_reconfirm")
+                ),
+                "budget_warning": prev_payload.get("budget_warning"),
+                "trust_receipt": prev_payload.get("trust_receipt"),
+            }
+            await _emit(on_event, "trust_receipt", receipt_obj)
+            reply = _localized_gate_text("receipt_ready", norm_lang, hv=(new_hv_step == 1))
+            await _emit(on_event, "token", {"text": reply})
+            return AgentTurnResult(
+                assistant_text=reply,
+                tool_trace=[trace_entry],
+                trust_receipt=receipt_obj,
+                pending_confirmation_id=new_cnf_id,
+                pending_high_value_step=new_hv_step,
+                voided_confirmation_id=void_id,
+                session_constraints=merged_constraints,
+                ui_phase="AWAITING_CONFIRM",
+                suggested_quantity=suggested_qty,
+                search_results=[],
+                provider="state-machine",
+            )
+        reply = str(prev_payload.get("message") or "Could not preview your order right now.")
+        await _emit(on_event, "token", {"text": reply})
+        return AgentTurnResult(
+            assistant_text=reply,
+            tool_trace=[trace_entry],
+            pending_confirmation_id=None,
+            pending_high_value_step=0,
+            voided_confirmation_id=void_id,
+            session_constraints=merged_constraints,
+            ui_phase="CART_READY" if not cart_is_empty else "IDLE",
+            suggested_quantity=suggested_qty,
+            search_results=[],
+            provider="state-machine",
+        )
+
+    # Deterministic structured `ui_action` routing (BEFORE any LLM or search fallback!).
+    if action_type == "preview_order":
+        return await _run_direct_preview(pending_confirmation_id)
+
+    if action_type == "clear_cart" or (not action_type and _RESET_ORDER_RE.match(user_message or "")):
+        trace_list: list[dict[str, Any]] = []
+        if not cart_is_empty and (
+            action_type == "clear_cart" or "clear" in (user_message or "").lower()
+        ):
+            for it in cart_items:
+                rm_res = await mcp_client.call_llm_tool(
+                    "add_to_cart", {"dish_id": it["dish_id"], "quantity": 0, "mode": "set"}
+                )
+                trace_list.append(
+                    {
+                        "tool": "add_to_cart",
+                        "arguments": {"dish_id": it["dish_id"], "quantity": 0, "mode": "set"},
+                        "status": rm_res.data.get("status", "ok"),
+                        "latency_ms": rm_res.latency_ms,
+                        "source": "ui_action",
+                    }
+                )
+        reply = (
+            "Cart cleared and filters reset — ready for a fresh order! What would you like to eat?"
+            if action_type == "clear_cart" or "clear" in (user_message or "").lower()
+            else "Starting a fresh order with clean filters! What are you craving?"
+        )
+        await _emit(on_event, "token", {"text": reply})
+        return AgentTurnResult(
+            assistant_text=reply,
+            tool_trace=trace_list,
+            pending_confirmation_id=None,
+            pending_high_value_step=0,
+            voided_confirmation_id=pending_confirmation_id,
+            session_constraints={},
+            reset_session_constraints=True,
+            ui_phase="IDLE",
+            suggested_quantity=1,
+            search_results=[],
+            provider="state-machine",
+        )
+
+    if action_type == "replace_cart":
+        dish_id = str((ui_action or {}).get("dish_id") or "").strip()
+        qty = max(1, min(50, int((ui_action or {}).get("quantity") or suggested_qty or 1)))
+        if dish_id:
+            await _emit(on_event, "loading_stage", {"label": "Updating your cart..."})
+            rep_res = await mcp_client.call_llm_tool(
+                "add_to_cart",
+                {"dish_id": dish_id, "quantity": qty, "mode": "set", "replace_cart": True},
+            )
+            if rep_res.data.get("status") == "ok":
+                cart_is_empty = False
+                return await _run_direct_preview(pending_confirmation_id)
+            err_reply = str(rep_res.data.get("message") or "Could not replace cart safely.")
+            await _emit(on_event, "token", {"text": err_reply})
+            return AgentTurnResult(
+                assistant_text=err_reply,
+                pending_confirmation_id=None,
+                pending_high_value_step=0,
+                voided_confirmation_id=pending_confirmation_id,
+                session_constraints=merged_constraints,
+                ui_phase="CART_READY" if not cart_is_empty else "IDLE",
+                suggested_quantity=qty,
+                search_results=[],
+                provider="state-machine",
+            )
+
+    if action_type == "track_order":
+        order_id = str((ui_action or {}).get("order_id") or "").strip()
+        await _emit(on_event, "loading_stage", {"label": "Checking order status..."})
+        tr_res = await mcp_client.call_llm_tool("track_order", {"order_id": order_id})
+        tr_data = tr_res.data
+        trace_entry = {
+            "tool": "track_order",
+            "arguments": {"order_id": order_id},
+            "status": tr_data.get("status", "ok"),
+            "error_code": tr_data.get("error_code"),
+            "latency_ms": tr_res.latency_ms,
+            "source": "ui_action",
+        }
+        await _emit(
+            on_event,
+            "tool_result",
+            {"tool": "track_order", "latency_ms": tr_res.latency_ms, "result": tr_data},
+        )
+        if tr_data.get("status") == "ok":
+            reply = (
+                f"Order `{tr_data.get('order_id')}` at **{tr_data.get('restaurant_name')}** is "
+                f"currently **{tr_data.get('order_status') or tr_data.get('lifecycle_status')}** "
+                f"(₹{tr_data.get('total')})."
+            )
+        else:
+            reply = str(tr_data.get("message") or "Could not find that order.")
+        await _emit(on_event, "token", {"text": reply})
+        return AgentTurnResult(
+            assistant_text=reply,
+            tool_trace=[trace_entry],
+            pending_confirmation_id=pending_confirmation_id,
+            pending_high_value_step=pending_high_value_step,
+            session_constraints=merged_constraints,
+            ui_phase="ORDER_ACTIVE" if tr_data.get("status") == "ok" else "IDLE",
+            suggested_quantity=suggested_qty,
+            search_results=[],
+            provider="state-machine",
+        )
+
+    if action_type == "confirm_order" and ui_action is not None:
+        supplied_cnf = ui_action.get("confirmation_id")
+        if supplied_cnf and supplied_cnf != pending_confirmation_id:
+            stale_reply = "This Trust Receipt is outdated. Please preview your cart again."
+            await _emit(on_event, "token", {"text": stale_reply})
+            return AgentTurnResult(
+                assistant_text=stale_reply,
+                pending_confirmation_id=pending_confirmation_id,
+                pending_high_value_step=pending_high_value_step,
+                session_constraints=merged_constraints,
+                ui_phase="AWAITING_CONFIRM" if pending_confirmation_id else ("CART_READY" if not cart_is_empty else "IDLE"),
+                suggested_quantity=suggested_qty,
+                search_results=[],
+                provider="state-machine",
+            )
+        if ui_action.get("high_value_confirmed") and pending_high_value_step >= 1:
+            pending_high_value_step = 2
+
+    if action_type == "cancel_order":
+        order_id = str((ui_action or {}).get("order_id") or "").strip()
+        await _emit(on_event, "loading_stage", {"label": "Cancelling order..."})
+        cx_res = await mcp_client.call_llm_tool("cancel_order", {"order_id": order_id})
+        cx_data = cx_res.data
+        trace_entry = {
+            "tool": "cancel_order",
+            "arguments": {"order_id": order_id},
+            "status": cx_data.get("status", "ok"),
+            "error_code": cx_data.get("error_code"),
+            "latency_ms": cx_res.latency_ms,
+            "source": "ui_action",
+        }
+        await _emit(
+            on_event,
+            "tool_result",
+            {"tool": "cancel_order", "latency_ms": cx_res.latency_ms, "result": cx_data},
+        )
+        if cx_data.get("status") == "ok":
+            reply = f"Order `{order_id}` has been cancelled."
+            phase = "IDLE" if cart_is_empty else "CART_READY"
+        else:
+            reply = str(cx_data.get("message") or "Order could not be cancelled at this stage.")
+            phase = "ORDER_ACTIVE"
+        await _emit(on_event, "token", {"text": reply})
+        return AgentTurnResult(
+            assistant_text=reply,
+            tool_trace=[trace_entry],
+            session_constraints=merged_constraints,
+            ui_phase=phase,
+            suggested_quantity=suggested_qty,
+            search_results=[],
+            provider="state-machine",
+        )
 
     tool_specs = await mcp_client.list_llm_tools()
 
@@ -1509,6 +1824,40 @@ async def run_genie_turn(
         language=norm_lang,
     )
 
+    # Strict attachment invariant & deterministic ui_phase calculation.
+    order_placed_obj = final_state["order_placed"]
+    reset_constraints = order_placed_obj is not None
+    if reset_constraints:
+        out_constraints: dict[str, Any] = {}
+        out_cards: list[dict[str, Any]] = []
+        out_phase = "ORDER_ACTIVE"
+        out_qty = 1
+    elif trust_receipt is not None or cnf_id is not None:
+        out_constraints = merged_constraints
+        out_cards = []
+        out_phase = "AWAITING_CONFIRM"
+        out_qty = suggested_qty
+    elif final_state["handled_by_gate"] and cart_is_empty and not final_state["search_results"]:
+        out_constraints = merged_constraints
+        out_cards = []
+        out_phase = "IDLE"
+        out_qty = suggested_qty
+    elif final_state["search_results"]:
+        out_constraints = merged_constraints
+        out_cards = final_state["search_results"]
+        out_phase = "BROWSING"
+        out_qty = suggested_qty
+    elif not cart_is_empty:
+        out_constraints = merged_constraints
+        out_cards = []
+        out_phase = "CART_READY"
+        out_qty = suggested_qty
+    else:
+        out_constraints = merged_constraints
+        out_cards = []
+        out_phase = "IDLE"
+        out_qty = suggested_qty
+
     return AgentTurnResult(
         assistant_text=assistant_text,
         tool_trace=tool_trace,
@@ -1517,9 +1866,12 @@ async def run_genie_turn(
         pending_confirmation_id=cnf_id,
         pending_high_value_step=hv_step,
         voided_confirmation_id=final_state["voided_confirmation_id"],
-        session_constraints=merged_constraints,
-        order_placed=final_state["order_placed"],
-        search_results=final_state["search_results"],
+        session_constraints=out_constraints,
+        reset_session_constraints=reset_constraints,
+        ui_phase=out_phase,
+        suggested_quantity=out_qty,
+        order_placed=order_placed_obj,
+        search_results=out_cards,
         quick_replies=final_state["quick_replies"],
         provider=final_state["provider"],
         model=final_state["model"],

@@ -280,8 +280,8 @@ async def place_order_with_confirmation(
             decision.http_status,
         )
 
-    # Check reuse and TTL before loading cart so replayed confirmations report cleanly even on empty cart.
-    if confirmation.used_at is not None or ensure_utc(confirmation.expires_at) <= now:
+    # Check reuse before loading cart so replayed confirmations report cleanly even on empty cart.
+    if confirmation.used_at is not None:
         decision = validate_sealed_confirmation(
             expected_user_id=profile.user_id,
             confirmation_user_id=confirmation.user_id,
@@ -296,14 +296,23 @@ async def place_order_with_confirmation(
             now=now,
         )
         raise OrderError(
-            decision.error_code or "ERR_CONFIRMATION_INVALID",
-            decision.reason or "Confirmation validation failed.",
+            decision.error_code or "ERR_CONFIRMATION_REUSED",
+            decision.reason or "Confirmation already used.",
             decision.http_status,
         )
 
-    cart, restaurant, snapshot_items, subtotal, eta = await _load_and_verify_cart(
-        session, profile
-    )
+    try:
+        cart, restaurant, snapshot_items, subtotal, eta = await _load_and_verify_cart(
+            session, profile
+        )
+    except OrderError:
+        if ensure_utc(confirmation.expires_at) <= now:
+            raise OrderError(
+                "ERR_CONFIRMATION_EXPIRED",
+                f"This confirmation_id has expired ({CONFIRMATION_TTL_MINUTES}-minute TTL). Call preview_order again.",
+                409,
+            ) from None
+        raise
     total = subtotal + DELIVERY_FEE
     current_hash = compute_cart_hash(
         profile.user_id,

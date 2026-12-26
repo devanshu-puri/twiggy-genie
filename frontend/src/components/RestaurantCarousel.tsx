@@ -1,9 +1,11 @@
 import { useRef, useState } from "react";
 import {
+  ArrowRight,
   ChevronLeft,
   ChevronRight,
   CornerDownLeft,
   MapPin,
+  Minus,
   Plus,
   Star,
   Tag,
@@ -18,19 +20,26 @@ interface Props {
   cards: SearchResultCard[];
   busy: boolean;
   authToken?: string | null;
+  suggestedQuantity?: number;
+  cartQtyByDish?: Record<string, number>;
   onAskMoreDish: (card: SearchResultCard, question: string) => void;
-  onAddToCart: (card: SearchResultCard) => void;
+  onAddToCart: (card: SearchResultCard, quantity: number) => void;
+  onPreviewOrder?: () => void;
 }
 
 export default function RestaurantCarousel({
   cards,
   busy,
   authToken,
+  suggestedQuantity = 1,
+  cartQtyByDish = {},
   onAskMoreDish,
   onAddToCart,
+  onPreviewOrder,
 }: Props) {
   const scrollerRef = useRef<HTMLDivElement>(null);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [qtyOverrides, setQtyOverrides] = useState<Record<string, number>>({});
   const { language, t } = useLanguage();
   const ps = PAGE_STRINGS[language];
   const dynamicTexts = cards.flatMap((c) => [c.restaurant_name, c.dish_name, c.highlight]);
@@ -85,6 +94,8 @@ export default function RestaurantCarousel({
           const cardKey = `${card.restaurant_id}-${card.dish_id}`;
           const draft = drafts[cardKey] ?? "";
           const hasDraft = draft.trim().length > 0;
+          const inCartQty = cartQtyByDish[card.dish_id] ?? 0;
+          const stepperQty = qtyOverrides[cardKey] ?? Math.max(1, Math.min(50, suggestedQuantity));
 
           return (
             <div
@@ -162,15 +173,64 @@ export default function RestaurantCarousel({
                   </p>
                 </div>
 
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => onAddToCart(card)}
-                  className="mt-3.5 inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#FF5200] to-[#FC8019] px-5 py-2.5 text-xs font-semibold text-white shadow-lg shadow-[#FC8019]/20 transition hover:brightness-110 disabled:opacity-50"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  {t.addToCart}
-                </button>
+                {inCartQty > 0 && onPreviewOrder ? (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={onPreviewOrder}
+                    className="mt-3.5 inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-emerald-400/45 bg-emerald-500/18 px-4 py-2.5 text-xs font-semibold text-emerald-200 transition hover:bg-emerald-500/28 disabled:opacity-50"
+                  >
+                    <span>
+                      {ps.added} (×{inCartQty}) — {t.previewTrustReceipt}
+                    </span>
+                    <ArrowRight className="h-3.5 w-3.5 shrink-0" />
+                  </button>
+                ) : (
+                  <div className="mt-3.5 flex items-center gap-2">
+                    <div className="inline-flex shrink-0 items-center rounded-xl border border-white/12 bg-black/35">
+                      <button
+                        type="button"
+                        disabled={busy || stepperQty <= 1}
+                        onClick={() =>
+                          setQtyOverrides((prev) => ({
+                            ...prev,
+                            [cardKey]: Math.max(1, stepperQty - 1),
+                          }))
+                        }
+                        aria-label={`Decrease quantity for ${card.dish_name}`}
+                        className="cursor-pointer px-2 py-2 text-white/75 hover:text-white disabled:opacity-35"
+                      >
+                        <Minus className="h-3 w-3" />
+                      </button>
+                      <span className="min-w-[1.5rem] text-center font-mono text-xs font-semibold tabular-nums text-white">
+                        {stepperQty}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={busy || stepperQty >= 50}
+                        onClick={() =>
+                          setQtyOverrides((prev) => ({
+                            ...prev,
+                            [cardKey]: Math.min(50, stepperQty + 1),
+                          }))
+                        }
+                        aria-label={`Increase quantity for ${card.dish_name}`}
+                        className="cursor-pointer px-2 py-2 text-white/75 hover:text-white disabled:opacity-35"
+                      >
+                        <Plus className="h-3 w-3" />
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => onAddToCart(card, stepperQty)}
+                      className="inline-flex min-w-0 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#FF5200] to-[#FC8019] px-3 py-2.5 text-xs font-semibold text-white shadow-lg shadow-[#FC8019]/20 transition hover:brightness-110 disabled:opacity-50"
+                    >
+                      <Plus className="h-3.5 w-3.5 shrink-0" />
+                      <span className="truncate">{t.addToCart}</span>
+                    </button>
+                  </div>
+                )}
               </article>
 
               <form

@@ -2,7 +2,7 @@
 
 > **Instructions for Antigravity:** Update statuses (`[ ] TODO` -> `[~] IN PROGRESS` -> `[x] DONE`) with file paths and test counts after EVERY completed task. Never lose track of a requirement or trap.
 
-**Last Updated:** 2026-12-26 23:46 IST (End-to-end 5-language localization: closed-dataset enums, cached `POST /api/translate`, `useTranslatedTexts`, native gate templates — 118/118 pytest, ruff clean, vite build clean)
+**Last Updated:** 2026-12-27 00:15 IST (Airtight `ui_phase` / `ui_action` checkout state machine, single-source preview invalidation, qty stepper & Trust Receipt lifecycle — 120/120 pytest, ruff clean, vite build clean)
 **Current Phase:** Phase 7 docs/audit complete (remaining: commit, `.env` + Neon + Render/Vercel deploy, live `run_v1`/`run_v2`, Inspector screenshot)
 
 ---

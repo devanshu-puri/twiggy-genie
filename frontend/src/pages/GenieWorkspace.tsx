@@ -29,6 +29,8 @@ import {
   type StoredAuth,
   type ToolTraceEntry,
   type TrustReceiptPayload,
+  type UIAction,
+  type UIPhase,
 } from "../lib/api";
 import {
   translateDietLabel,
@@ -80,6 +82,14 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
   const [securityEvents, setSecurityEvents] = useState<SecurityInterceptEvent[]>([]);
   const [pendingConfirmationId, setPendingConfirmationId] = useState<string | null>(null);
   const [pendingHighValueStep, setPendingHighValueStep] = useState(0);
+  const [uiPhase, setUiPhase] = useState<UIPhase>("IDLE");
+  const [suggestedQuantity, setSuggestedQuantity] = useState(1);
+  const [placedConfirmationIds, setPlacedConfirmationIds] = useState<string[]>([]);
+  const [conflictDish, setConflictDish] = useState<{
+    dish_id: string;
+    dish_name: string;
+    quantity: number;
+  } | null>(null);
   const [showProfile, setShowProfile] = useState(false);
   const [contextInfo, setContextInfo] = useState<ContextSuggestions | null>(null);
   const [catalogSuggestions, setCatalogSuggestions] = useState<CatalogSuggestions>(() =>
@@ -322,7 +332,7 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
   }, []);
 
   const handleSend = useCallback(
-    async (text: string) => {
+    async (text: string, uiAction?: UIAction) => {
       if (streaming) return;
       const userBubble: ChatBubble = {
         id: `u-${Date.now()}`,
@@ -444,11 +454,26 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
                 (data.pending_confirmation_id as string | null) ?? null,
               );
               setPendingHighValueStep(Number(data.pending_high_value_step ?? 0));
+              if (typeof data.ui_phase === "string") {
+                setUiPhase(data.ui_phase as UIPhase);
+              }
+              if (typeof data.suggested_quantity === "number" && data.suggested_quantity >= 1) {
+                setSuggestedQuantity(data.suggested_quantity);
+              }
               if (Array.isArray(data.search_results) && data.search_results.length > 0) {
                 setActiveResults(data.search_results as SearchResultCard[]);
               }
             } else if (event === "order_placed" && typeof data.order_id === "string") {
               const placedOrderId = data.order_id;
+              if (typeof data.confirmation_id === "string") {
+                setPlacedConfirmationIds((prev) =>
+                  prev.includes(data.confirmation_id as string)
+                    ? prev
+                    : [...prev, data.confirmation_id as string],
+                );
+              }
+              setUiPhase("ORDER_ACTIVE");
+              setSuggestedQuantity(1);
               setMessages((prev) =>
                 prev.map((m) => (m.id === assistantId ? { ...m, orderId: placedOrderId } : m)),
               );
@@ -468,7 +493,7 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
             }
           },
           abortCtrl.signal,
-          { activeResults, selectedContext, language },
+          { activeResults, selectedContext, uiAction: uiAction ?? null, language },
         );
       } catch (err) {
         if (err instanceof DOMException && err.name === "AbortError") {
@@ -527,6 +552,9 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
     setSelectedContext(null);
     setPendingConfirmationId(null);
     setPendingHighValueStep(0);
+    setUiPhase("IDLE");
+    setSuggestedQuantity(1);
+    setConflictDish(null);
     setAgentState("thinking");
     setLoadingStage("Thinking");
     try {
@@ -546,19 +574,40 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
   );
 
   const handleAddCardToCart = useCallback(
-    async (card: SearchResultCard) => {
+    async (card: SearchResultCard, quantity: number) => {
       setCartBusy(true);
+      setConflictDish(null);
       try {
+        const qty = Math.max(1, Math.min(50, quantity || suggestedQuantity || 1));
         const updated = await mutateCartItem(auth.token, {
           dish_id: card.dish_id,
-          quantity: 1,
-          mode: "add",
+          quantity: qty,
+          mode: "set",
         });
         setCart(updated);
-        await handleSend("Preview my cart and show the Trust Receipt");
+        setPendingConfirmationId(null);
+        setUiPhase("CART_READY");
       } catch (err) {
         if (err instanceof AuthExpiredError) {
           onSignOut();
+          return;
+        }
+        const msg = err instanceof Error ? err.message : "Could not add dish to cart.";
+        if (/different restaurant|already contains items/i.test(msg)) {
+          setConflictDish({
+            dish_id: card.dish_id,
+            dish_name: card.dish_name,
+            quantity: Math.max(1, Math.min(50, quantity || 1)),
+          });
+          setUiPhase("CONFLICT");
+          setMessages((prev) => [
+            ...prev,
+            {
+              id: `cf-${Date.now()}`,
+              role: "assistant",
+              content: `Your cart already has items from **${cart.restaurant_name ?? "another restaurant"}**. Replace your cart with **${card.dish_name}** (×${quantity}) or keep your current cart?`,
+            },
+          ]);
           return;
         }
         setMessages((prev) => [
@@ -566,14 +615,33 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
           {
             id: `e-${Date.now()}`,
             role: "assistant",
-            content: err instanceof Error ? err.message : "Could not add dish to cart.",
+            content: msg,
+            isError: true,
           },
         ]);
       } finally {
         setCartBusy(false);
       }
     },
-    [auth.token, handleSend],
+    [auth.token, cart.restaurant_name, suggestedQuantity, onSignOut],
+  );
+
+  const handleResolveConflict = useCallback(
+    (replace: boolean) => {
+      if (!conflictDish) return;
+      const target = conflictDish;
+      setConflictDish(null);
+      if (replace) {
+        void handleSend(`Replace cart with ${target.dish_name}`, {
+          type: "replace_cart",
+          dish_id: target.dish_id,
+          quantity: target.quantity,
+        });
+      } else {
+        setUiPhase(cart.items.length > 0 ? "CART_READY" : "IDLE");
+      }
+    },
+    [conflictDish, cart.items.length, handleSend],
   );
 
   const handleConfirmAction = async (
@@ -596,6 +664,18 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
         typeof resp.order_placed?.order_id === "string"
           ? resp.order_placed.order_id
           : undefined;
+      if (placedId) {
+        const confirmedId = confirmationId ?? pendingConfirmationId;
+        if (confirmedId) {
+          setPlacedConfirmationIds((prev) =>
+            prev.includes(confirmedId) ? prev : [...prev, confirmedId],
+          );
+        }
+        setUiPhase("ORDER_ACTIVE");
+        setSuggestedQuantity(1);
+      } else if (action === "cancel_preview") {
+        setUiPhase(cart.items.length > 0 ? "CART_READY" : "IDLE");
+      }
       setMessages((prev) => [
         ...prev,
         {
@@ -812,14 +892,21 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
             selectedContext={selectedContext}
             onClearContext={() => setSelectedContext(null)}
             onAskMoreDish={handleAskMoreDish}
-            onAddCardToCart={(card) => void handleAddCardToCart(card)}
-            onSend={(text) => void handleSend(text)}
+            onAddCardToCart={(card, qty) => void handleAddCardToCart(card, qty)}
+            onSend={(text, uiAction) => void handleSend(text, uiAction)}
             onStop={handleStopStreaming}
             onRetry={(retryText) => void handleSend(retryText)}
             onConfirm={(cnfId) => void handleConfirmAction("confirm_order", cnfId)}
             onCancelPreview={() => void handleConfirmAction("cancel_preview")}
             activeOrder={activeOrder}
             onFocusOrderTracker={() => setMobileSheet("cart")}
+            uiPhase={uiPhase}
+            suggestedQuantity={suggestedQuantity}
+            cartItemCount={cartItemCount}
+            cartQtyByDish={Object.fromEntries(cart.items.map((i) => [i.dish_id, i.quantity]))}
+            placedConfirmationIds={placedConfirmationIds}
+            conflictDish={conflictDish}
+            onResolveConflict={handleResolveConflict}
             contextChips={bentoPrompts}
             suggestionRow1={catalogSuggestions.row1}
             suggestionRow2={catalogSuggestions.row2}
@@ -838,7 +925,9 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
             busy={cartBusy}
             reorderingOrderId={reorderingOrderId}
             onUpdateQty={(dishId, qty) => void handleUpdateQty(dishId, qty)}
-            onPreviewInChat={() => void handleSend("Preview my cart and show the Trust Receipt")}
+            onPreviewInChat={() =>
+              void handleSend("Preview Trust Receipt", { type: "preview_order" })
+            }
             onCancelOrder={(orderId) => void handleCancelOrder(orderId)}
             onReorderOrder={(order) => void handleReorderOrder(order)}
           />
@@ -886,7 +975,7 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
                   onUpdateQty={(dishId, qty) => void handleUpdateQty(dishId, qty)}
                   onPreviewInChat={() => {
                     setMobileSheet(null);
-                    void handleSend("Preview my cart and show the Trust Receipt");
+                    void handleSend("Preview Trust Receipt", { type: "preview_order" });
                   }}
                   onCancelOrder={(orderId) => void handleCancelOrder(orderId)}
                   onReorderOrder={(order) => void handleReorderOrder(order)}

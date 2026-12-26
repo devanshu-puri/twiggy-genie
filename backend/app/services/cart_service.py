@@ -4,14 +4,15 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.domain.constants import DELIVERY_FEE
 from app.domain.eta import compute_cart_eta
 from app.domain.policy import evaluate_dish_safety
-from app.models import Cart, CartItem, Dish, Profile, Restaurant
+from app.models import Cart, CartItem, ChatSession, Confirmation, Dish, Profile, Restaurant
+from app.models.base import utc_now
 from app.schemas.commerce import CartItemResponse, CartResponse
 from app.services.catalog_service import find_safe_alternatives
 
@@ -31,6 +32,28 @@ class CartError(Exception):
         self.message = message
         self.status_code = status_code
         self.safe_alternatives = safe_alternatives or []
+
+
+async def invalidate_user_confirmations(session: AsyncSession, user_id: str) -> None:
+    """Single-source preview invalidation whenever a user's cart mutates."""
+    now = utc_now()
+    await session.execute(
+        update(Confirmation)
+        .where(
+            Confirmation.user_id == user_id,
+            Confirmation.used_at.is_(None),
+            Confirmation.expires_at > now,
+        )
+        .values(expires_at=now)
+    )
+    await session.execute(
+        update(ChatSession)
+        .where(
+            ChatSession.user_id == user_id,
+            ChatSession.pending_confirmation_id.is_not(None),
+        )
+        .values(pending_confirmation_id=None, pending_high_value_step=0)
+    )
 
 
 async def get_or_create_cart(session: AsyncSession, user_id: str) -> Cart:
@@ -161,6 +184,7 @@ async def add_or_update_cart_item(
             remaining = [i for i in cart.items if i.dish_id != dish_id]
             if not remaining:
                 cart.restaurant_id = None
+            await invalidate_user_confirmations(session, profile.user_id)
             await session.commit()
         return await build_cart_response(session, profile)
 
@@ -232,13 +256,15 @@ async def add_or_update_cart_item(
     else:
         existing_item.quantity = (existing_item.quantity + quantity) if mode == "add" else quantity
 
+    await invalidate_user_confirmations(session, profile.user_id)
     await session.commit()
     return await build_cart_response(session, profile)
 
 
 async def clear_user_cart(session: AsyncSession, user_id: str) -> None:
-    """Empty the authenticated user's cart."""
+    """Empty the authenticated user's cart and void any active preview confirmation."""
     cart = await get_or_create_cart(session, user_id)
     await session.execute(delete(CartItem).where(CartItem.cart_id == cart.id))
     cart.restaurant_id = None
+    await invalidate_user_confirmations(session, user_id)
     await session.commit()

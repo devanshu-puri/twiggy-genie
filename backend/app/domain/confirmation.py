@@ -98,18 +98,6 @@ def validate_sealed_confirmation(
             http_status=409,
         )
 
-    now_utc = ensure_utc(now) if now is not None else datetime.now(UTC)
-    if expires_at is None or ensure_utc(expires_at) <= now_utc:
-        return ConfirmationDecision(
-            valid=False,
-            error_code="ERR_CONFIRMATION_EXPIRED",
-            reason=(
-                f"This confirmation_id has expired ({CONFIRMATION_TTL_MINUTES}-minute TTL). "
-                "Call preview_order again."
-            ),
-            http_status=409,
-        )
-
     if (
         confirmation_restaurant_id != current_restaurant_id
         or not stored_cart_hash
@@ -119,6 +107,18 @@ def validate_sealed_confirmation(
             valid=False,
             error_code="ERR_CART_TAMPERED",
             reason="Cart or delivery details changed after preview_order. Call preview_order again.",
+            http_status=409,
+        )
+
+    now_utc = ensure_utc(now) if now is not None else datetime.now(UTC)
+    if expires_at is None or ensure_utc(expires_at) <= now_utc:
+        return ConfirmationDecision(
+            valid=False,
+            error_code="ERR_CONFIRMATION_EXPIRED",
+            reason=(
+                f"This confirmation_id has expired ({CONFIRMATION_TTL_MINUTES}-minute TTL). "
+                "Call preview_order again."
+            ),
             http_status=409,
         )
 

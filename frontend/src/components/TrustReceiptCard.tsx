@@ -6,14 +6,18 @@ import { trCheckName, trReceiptLabel } from "../lib/i18nEnums";
 import { useLanguage } from "../lib/LanguageContext";
 import LiquidGlassButton from "./LiquidGlassButton";
 
+export type ReceiptLifecycleState = "ACTIVE" | "PLACED" | "SUPERSEDED" | "EXPIRED";
+
 interface Props {
   receipt: TrustReceiptPayload;
   highValueStep: number;
   isActive: boolean;
+  receiptState?: ReceiptLifecycleState;
   busy: boolean;
   authToken?: string | null;
   onConfirm: (confirmationId: string) => void;
   onCancel: () => void;
+  onFocusOrderTracker?: () => void;
 }
 
 function padQty(qty: number): string {
@@ -78,10 +82,12 @@ export default function TrustReceiptCard({
   receipt,
   highValueStep,
   isActive,
+  receiptState,
   busy,
   authToken,
   onConfirm,
   onCancel,
+  onFocusOrderTracker,
 }: Props) {
   const [copied, setCopied] = useState(false);
   const { language, t } = useLanguage();
@@ -92,6 +98,12 @@ export default function TrustReceiptCard({
   ];
   const { tr } = useTranslatedTexts(dynamicTexts, language, authToken);
   const needsSecondConfirm = receipt.requires_high_value_reconfirm && highValueStep >= 2;
+  const isExpired =
+    receipt.expires_at && !Number.isNaN(new Date(receipt.expires_at).getTime())
+      ? new Date(receipt.expires_at).getTime() <= Date.now()
+      : false;
+  const effectiveState: ReceiptLifecycleState =
+    receiptState ?? (isActive ? (isExpired ? "EXPIRED" : "ACTIVE") : "SUPERSEDED");
 
   const handleCopyText = async () => {
     try {
@@ -227,12 +239,12 @@ export default function TrustReceiptCard({
 
         {/* Actions */}
         <div className="mt-3.5 border-t border-dashed border-black/25 pt-3 font-sans">
-          {isActive ? (
+          {effectiveState === "ACTIVE" ? (
             <div className="flex flex-wrap items-center gap-2">
               <LiquidGlassButton
                 shape="pill"
                 variant="light-brand"
-                disabled={busy || !isActive}
+                disabled={busy}
                 onClick={() => onConfirm(receipt.confirmation_id)}
                 className="flex-1"
               >
@@ -241,7 +253,9 @@ export default function TrustReceiptCard({
                   ? t.placing
                   : needsSecondConfirm
                     ? t.confirmAgain(receipt.total)
-                    : t.confirmOrder(receipt.total)}
+                    : receipt.requires_high_value_reconfirm
+                      ? `Confirm High-Value Order (₹${receipt.total})`
+                      : t.confirmOrder(receipt.total)}
               </LiquidGlassButton>
               <button
                 type="button"
@@ -253,24 +267,41 @@ export default function TrustReceiptCard({
                 {t.cancel}
               </button>
             </div>
-          ) : (
+          ) : effectiveState === "PLACED" ? (
             <div className="flex items-center justify-between gap-2">
               <LiquidGlassButton
                 shape="pill"
                 variant="emerald"
-                onClick={() => void handleCopyText()}
-                title="Copy plain-text receipt"
+                onClick={() => onFocusOrderTracker?.()}
+                title="View Live Order Tracker"
               >
-                {copied ? <Check className="h-3.5 w-3.5" /> : <ShieldCheck className="h-3.5 w-3.5" />}
-                {copied ? t.copied : t.sealedAndVerified}
+                <Check className="h-3.5 w-3.5" />
+                Order Placed ✓
               </LiquidGlassButton>
               <button
                 type="button"
                 onClick={() => void handleCopyText()}
                 className="inline-flex cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-[#3c3a34] hover:bg-black/5"
               >
-                <Copy className="h-3 w-3" />
-                {t.copyText}
+                {copied ? <Check className="h-3 w-3 text-emerald-700" /> : <Copy className="h-3 w-3" />}
+                {copied ? t.copied : t.copyText}
+              </button>
+            </div>
+          ) : (
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-black/15 bg-black/5 px-3 py-1.5 text-[11px] font-semibold text-[#5c594f]">
+                <AlertTriangle className="h-3.5 w-3.5 text-amber-700" />
+                {effectiveState === "EXPIRED"
+                  ? "Expired (10 min TTL)"
+                  : "Superseded — Cart Updated"}
+              </span>
+              <button
+                type="button"
+                onClick={() => void handleCopyText()}
+                className="inline-flex cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-[#3c3a34] hover:bg-black/5"
+              >
+                {copied ? <Check className="h-3 w-3 text-emerald-700" /> : <Copy className="h-3 w-3" />}
+                {copied ? t.copied : t.copyText}
               </button>
             </div>
           )}
