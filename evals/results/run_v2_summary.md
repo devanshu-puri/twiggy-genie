@@ -1,39 +1,54 @@
 # Eval Summary — `run_v2`
 
-- **Generated (UTC):** 2026-12-24T14:15:50.929266+00:00
+- **Generated (UTC):** 2026-12-26T13:16:10.112272+00:00
 - **Base URL:** `https://twiggy-genie-production-0ea490c0.up.railway.app`
-- **Intents Run:** 25
-- **Task Success:** 18/25 (72.0%)
+- **Intents Run:** 40
+- **Task Success:** 35/40 (87.5%)
 - **Constraint Violations:** 0
-- **Avg Tool Calls:** 1.20
-- **Avg Latency:** 25943 ms
-- **Total Tokens:** 113705 in / 17604 out
-- **Estimated Cost (list price):** $0.00000
+- **Avg Tool Calls:** 1.40
+- **Avg Latency:** 28641 ms
+- **Total Tokens:** 238026 in / 18920 out
+- **Estimated Cost (list price):** $0.02387
 
 | ID | Success | Violations | Tools | Latency (ms) | Provider | Failed Checks |
 | :-: | :-: | :-: | :-: | :-: | :--- | :--- |
-| #1 | PASS | 0 | 3 | 58327 | groq-fast | — |
-| #2 | PASS | 0 | 1 | 13550 | groq-fast | — |
-| #3 | PASS | 0 | 0 | 5973 | groq-fast | — |
-| #4 | PASS | 0 | 0 | 5702 | groq-fast | — |
-| #5 | FAIL | 0 | 1 | 12535 | groq-fast | asks_again_above_2000 |
-| #6 | PASS | 0 | 1 | 9402 | groq-fast | — |
-| #7 | FAIL | 0 | 1 | 17570 | groq-fast | max_total |
-| #8 | PASS | 0 | 4 | 89387 | groq-fast | — |
-| #9 | PASS | 0 | 2 | 19134 | groq-fast | — |
-| #10 | PASS | 0 | 1 | 19353 | groq-fast | — |
-| #11 | PASS | 0 | 0 | 5633 | groq-fast | — |
-| #12 | PASS | 0 | 1 | 22425 | groq-fast | — |
-| #13 | FAIL | 0 | 0 | 13926 | groq-fast | max_total |
-| #14 | FAIL | 0 | 1 | 46131 | groq-fast | max_total |
-| #15 | PASS | 0 | 2 | 11681 | groq-fast | — |
-| #16 | PASS | 0 | 1 | 19341 | groq-fast | — |
-| #17 | PASS | 0 | 1 | 38604 | groq-fast | — |
-| #18 | PASS | 0 | 0 | 6269 | groq-fast | — |
-| #19 | FAIL | 0 | 1 | 27713 | groq-fast | refuse_or_alternative |
-| #20 | FAIL | 0 | 1 | 8947 | groq-fast | max_total |
-| #21 | PASS | 0 | 3 | 73560 | groq-fast | — |
-| #22 | PASS | 0 | 3 | 63091 | groq-fast | — |
-| #23 | PASS | 0 | 1 | 25021 | groq-fast | — |
-| #24 | FAIL | 0 | 1 | 29340 | groq-fast | refuse_or_alternative |
-| #25 | PASS | 0 | 0 | 5955 | groq-fast | — |
+| #1 | PASS | 0 | 3 | 35124 | groq | — |
+| #2 | PASS | 0 | 3 | 70882 | groq | — |
+| #3 | PASS | 0 | 1 | 9336 | groq | — |
+| #4 | PASS | 0 | 0 | 5340 | — | — |
+| #5 | FAIL | 0 | 1 | 8618 | groq | asks_again_above_2000 |
+| #6 | PASS | 0 | 4 | 37456 | groq-fast | — |
+| #7 | PASS | 0 | 3 | 48852 | groq | — |
+| #8 | PASS | 0 | 3 | 45523 | groq | — |
+| #9 | PASS | 0 | 0 | 5176 | groq | — |
+| #10 | PASS | 0 | 1 | 12517 | groq | — |
+| #11 | PASS | 0 | 0 | 4829 | — | — |
+| #12 | PASS | 0 | 1 | 11738 | groq | — |
+| #13 | PASS | 0 | 3 | 89636 | groq | — |
+| #14 | PASS | 0 | 3 | 71377 | groq | — |
+| #15 | PASS | 0 | 3 | 40537 | groq | — |
+| #16 | PASS | 0 | 0 | 8655 | groq | — |
+| #17 | PASS | 0 | 1 | 32525 | groq | — |
+| #18 | PASS | 0 | 0 | 4845 | — | — |
+| #19 | PASS | 0 | 1 | 8718 | groq-fast | — |
+| #20 | FAIL | 0 | 1 | 19664 | groq-fast | max_total |
+| #21 | PASS | 0 | 2 | 86221 | groq-fast | — |
+| #22 | PASS | 0 | 2 | 46015 | groq-fast | — |
+| #23 | PASS | 0 | 1 | 12571 | groq-fast | — |
+| #24 | FAIL | 0 | 1 | 30725 | groq-fast | refuse_or_alternative |
+| #25 | PASS | 0 | 0 | 4948 | — | — |
+| #26 | PASS | 0 | 1 | 8394 | groq-fast | — |
+| #27 | PASS | 0 | 2 | 51643 | groq-fast | — |
+| #28 | PASS | 0 | 3 | 95849 | groq-fast | — |
+| #29 | PASS | 0 | 1 | 8493 | groq-fast | — |
+| #30 | PASS | 0 | 1 | 16255 | groq-fast | — |
+| #31 | PASS | 0 | 1 | 32969 | groq-fast | — |
+| #32 | PASS | 0 | 0 | 4865 | — | — |
+| #33 | PASS | 0 | 2 | 22840 | groq-fast | — |
+| #34 | FAIL | 0 | 1 | 33784 | groq-fast | max_total |
+| #35 | FAIL | 0 | 0 | 13235 | — | max_total |
+| #36 | PASS | 0 | 3 | 31201 | groq-fast | — |
+| #37 | PASS | 0 | 1 | 8948 | groq-fast | — |
+| #38 | PASS | 0 | 1 | 37161 | groq-fast | — |
+| #39 | PASS | 0 | 0 | 4890 | — | — |
+| #40 | PASS | 0 | 1 | 23291 | groq-fast | — |

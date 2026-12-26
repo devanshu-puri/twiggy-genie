@@ -146,8 +146,17 @@ async def run_single_intent(
         elif ev_name == "error":
             error_meta = data
 
-    cart_resp = await client.get("/api/cart", headers=headers)
-    final_cart = cart_resp.json() if cart_resp.status_code == 200 else {}
+    cart_resp: httpx.Response | None = None
+    for cart_attempt in range(max_retries + 1):
+        try:
+            cart_resp = await client.get("/api/cart", headers=headers)
+            break
+        except (httpx.ReadError, httpx.TimeoutException, httpx.ConnectError):
+            if cart_attempt < max_retries:
+                await asyncio.sleep(1.5 * (cart_attempt + 1))
+                continue
+            cart_resp = None
+    final_cart = cart_resp.json() if (cart_resp is not None and cart_resp.status_code == 200) else {}
 
     trace_bundle: dict[str, Any] = {
         "assistant_text": "".join(assistant_parts),
