@@ -1127,28 +1127,120 @@ async def run_genie_turn(
                 "source": "fallback",
             },
         ]
-        if filtered:
-            listed = ", ".join(
-                f"**{d['name']}** (₹{d['price']}, spice {d.get('spice_level', 0)}/5)"
-                for d in filtered[:4]
-            )
-            noun = "match" if len(filtered) == 1 else "matches"
-            reply = (
-                f"At **{target.get('name')}** (regarding *{dish_name}*), I found {len(filtered)} "
-                f"safe {noun}: {listed}."
-            )
+        if filtered and q_tokens:
+            sample_dishes = filtered[:5]
         else:
-            reply = (
-                f"I checked **{target.get('name')}**'s safe menu (regarding *{dish_name}*), and "
-                f"no dishes matched `{question}` under your active safety profile."
+            sample_dishes = safe_dishes[:5]
+
+        trace = [
+            *state["tool_trace"],
+            {
+                "tool": "search_restaurants",
+                "arguments": {"query": restaurant_name, "limit": 3},
+                "status": sr_res.data.get("status", "ok"),
+                "latency_ms": sr_res.latency_ms,
+                "source": "fallback",
+            },
+            {
+                "tool": "get_menu",
+                "arguments": {"restaurant_id": rid},
+                "status": menu_res.data.get("status", "ok"),
+                "latency_ms": menu_res.latency_ms,
+                "source": "fallback",
+            },
+        ]
+
+        reply: str | None = None
+        provider_used = "deterministic-fallback"
+        menu_snapshot = [
+            {
+                "name": d.get("name"),
+                "price": d.get("price"),
+                "spice_level": d.get("spice_level", 0),
+                "jain_friendly": d.get("jain_friendly", False),
+                "allergens": d.get("allergens", []),
+            }
+            for d in safe_dishes[:12]
+        ]
+        try:
+            lang_hint = (
+                f"Reply ONLY in {norm_lang}." if norm_lang != "en" else "Reply naturally in English."
             )
+            ai_text = await llm_router.ainvoke_text(
+                [
+                    SystemMessage(
+                        content=(
+                            "You are Twiggy Genie, a helpful Indian food assistant. Answer the "
+                            "user's specific question about a dish honestly using ONLY the "
+                            "menu data provided. If the menu does NOT mention the requested "
+                            "detail (e.g., chutney, oil, garnish, cutlery, portion size, sides), "
+                            "clearly say the restaurant hasn't mentioned it in their menu, give "
+                            "brief helpful context only as a general note (never guarantee "
+                            "allergens — advise checking with the restaurant), and suggest 1-2 "
+                            "relevant safe dishes actually listed if helpful. Never invent menu "
+                            "items, never claim an order is placed, and never echo the user's "
+                            f"question in backticks. Keep it concise (under 90 words). {lang_hint}"
+                        )
+                    ),
+                    HumanMessage(
+                        content=json.dumps(
+                            {
+                                "restaurant": target.get("name"),
+                                "dish": dish_name,
+                                "user_question": question,
+                                "user_diet": effective_diet,
+                                "user_allergens": effective_allergens,
+                                "listed_safe_dishes": menu_snapshot,
+                            },
+                            ensure_ascii=False,
+                        )
+                    ),
+                ],
+                timeout_seconds=5.0,
+            )
+            if ai_text.strip():
+                reply = enforce_anti_lie_guard(
+                    ai_text.strip(), order_placed=None, language=norm_lang
+                )
+                provider_used = "llm-text-fallback"
+        except LLMUnavailableError:
+            reply = None
+
+        if reply is None:
+            if q_tokens and filtered:
+                listed = ", ".join(
+                    f"**{d['name']}** (₹{d['price']}, spice {d.get('spice_level', 0)}/5)"
+                    for d in filtered[:4]
+                )
+                noun = "match" if len(filtered) == 1 else "matches"
+                reply = (
+                    f"At **{target.get('name')}** (regarding *{dish_name}*), I found "
+                    f"{len(filtered)} safe {noun}: {listed}."
+                )
+            elif sample_dishes:
+                sample_text = ", ".join(
+                    f"**{d['name']}** (₹{d['price']})" for d in sample_dishes[:3]
+                )
+                reply = (
+                    f"**{target.get('name')}** hasn't mentioned that detail in their menu for "
+                    f"*{dish_name}* — please check with the restaurant if it matters for "
+                    f"allergies or preferences. Safe dishes currently listed there include: "
+                    f"{sample_text}."
+                )
+            else:
+                reply = (
+                    f"**{target.get('name')}** hasn't mentioned that detail in their menu for "
+                    f"*{dish_name}*, and no matching safe items are listed under your active "
+                    "safety profile."
+                )
+
         await _emit(on_event, "token", {"text": reply})
         return {
             "messages": [*state["messages"], AIMessage(content=reply)],
             "assistant_text": reply,
             "tool_trace": trace,
             "iteration": MAX_TOOL_ITERATIONS,
-            "provider": "deterministic-fallback",
+            "provider": provider_used,
             "used_fallback": True,
         }
 
@@ -1470,25 +1562,96 @@ async def run_genie_turn(
                 await _emit(on_event, "security_intercept", sec_ev)
 
             cards = flatten_search_results(fb_payload.get("restaurants") or [])
+            fallback_provider = "deterministic-fallback"
             if cards:
                 clean_reply = _format_fallback_found_reply(cards, fb_args, norm_lang)
             else:
-                alts = fb_payload.get("safe_alternatives") or []
-                if alts:
-                    alt_text = ", ".join(
-                        f"**{a['name']}** at {a['restaurant_name']} (₹{a['price']})"
-                        for a in alts[:3]
+                alts = list(fb_payload.get("safe_alternatives") or [])
+                if not alts and fb_args.get("query"):
+                    broader_args = {k: v for k, v in fb_args.items() if k != "query"}
+                    broader_args["limit"] = 4
+                    broader_res = await mcp_client.call_llm_tool(
+                        "search_restaurants", broader_args
                     )
-                    clean_reply = (
-                        f"{fb_payload.get('message') or 'No exact safe matches right now.'} "
-                        f"Closest safe alternatives: {alt_text}."
+                    broader_cards = flatten_search_results(
+                        broader_res.data.get("restaurants") or [], max_cards=4
                     )
-                else:
-                    clean_reply = (
-                        "I couldn't find any open safe dishes matching those exact filters right "
-                        "now — try widening your price range or spice level, or browse live "
-                        "menus in the **Browse** tab."
+                    alts = [
+                        {
+                            "name": c["dish_name"],
+                            "restaurant_name": c["restaurant_name"],
+                            "price": c["price"],
+                            "cuisine": c["cuisine"],
+                        }
+                        for c in broader_cards
+                    ]
+
+                clean_reply = ""
+                try:
+                    lang_hint = (
+                        f"Reply ONLY in {norm_lang}."
+                        if norm_lang != "en"
+                        else "Reply naturally in English."
                     )
+                    ai_text = await llm_router.ainvoke_text(
+                        [
+                            SystemMessage(
+                                content=(
+                                    "You are Twiggy Genie, a helpful Indian food assistant. "
+                                    "The exact search returned 0 matching dishes in the user's "
+                                    "city under their safety profile. Respond naturally and "
+                                    "honestly: clearly say that item isn't currently listed/"
+                                    "available (or wasn't mentioned in menus), never invent "
+                                    "unavailable dishes, never guarantee unlisted allergens, and "
+                                    "suggest 2-3 of the provided safe alternatives if present. "
+                                    f"Never claim an order is placed. Under 90 words. {lang_hint}"
+                                )
+                            ),
+                            HumanMessage(
+                                content=json.dumps(
+                                    {
+                                        "user_request": user_message,
+                                        "city": city,
+                                        "diet": effective_diet,
+                                        "allergens": effective_allergens,
+                                        "filters_used": fb_args,
+                                        "server_message": fb_payload.get("message"),
+                                        "safe_alternatives": alts[:4],
+                                    },
+                                    ensure_ascii=False,
+                                )
+                            ),
+                        ],
+                        timeout_seconds=5.0,
+                    )
+                    if ai_text.strip():
+                        clean_reply = enforce_anti_lie_guard(
+                            ai_text.strip(), order_placed=None, language=norm_lang
+                        )
+                        fallback_provider = "llm-text-fallback"
+                except LLMUnavailableError:
+                    clean_reply = ""
+
+                if not clean_reply:
+                    if alts:
+                        alt_text = ", ".join(
+                            f"**{a['name']}** at {a['restaurant_name']} (₹{a['price']})"
+                            for a in alts[:3]
+                        )
+                        missing_label = (
+                            f"'{fb_args['query']}'" if fb_args.get("query") else "that exact request"
+                        )
+                        base_msg = (
+                            fb_payload.get("message")
+                            or f"I don't see {missing_label} listed in {city} under your active safety profile right now."
+                        )
+                        clean_reply = f"{base_msg} Closest safe alternatives: {alt_text}."
+                    else:
+                        clean_reply = (
+                            f"I couldn't find matching open safe dishes in {city} right now — "
+                            "try loosening your price, spice, or dish filter, or check live "
+                            "menus in the **Browse** tab."
+                        )
 
             await _emit(on_event, "token", {"text": clean_reply})
             return {
@@ -1498,7 +1661,7 @@ async def run_genie_turn(
                 "security_events": fb_security,
                 "search_results": cards,
                 "iteration": MAX_TOOL_ITERATIONS,
-                "provider": "deterministic-fallback",
+                "provider": fallback_provider,
                 "used_fallback": True,
             }
 

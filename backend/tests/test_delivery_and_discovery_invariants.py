@@ -386,3 +386,100 @@ async def test_light_jain_lunch_chat_never_auto_adds_or_auto_previews(invariants
         assert "search_results" not in ord_names
         assert dict(ord_evs)["done"]["search_results"] == []
         assert dict(ord_evs)["done"]["ui_phase"] == "AWAITING_CONFIRM"
+
+
+@pytest.mark.asyncio
+async def test_unpredictable_followup_and_zero_match_use_llm_reasoning(invariants_server) -> None:
+    from app.agent.graph import run_genie_turn
+    from app.agent.llm_router import LLMUnavailableError
+    from app.agent.mcp_client import TwiggyMCPClient
+
+    base_url, _app, _factory = invariants_server
+    async with httpx.AsyncClient(base_url=base_url, timeout=20.0) as client:
+        tok = (
+            await client.post(
+                "/api/eval/token",
+                json={"diet": "veg", "allergens": [], "city": "Bengaluru", "budget": 500},
+            )
+        ).json()["token"]
+
+    mcp = TwiggyMCPClient(mcp_url=f"{base_url}/mcp", bearer_token=tok)
+    profile = {
+        "name": "Devanshu",
+        "diet": "veg",
+        "allergens": [],
+        "city": "Bengaluru",
+        "address": "Indiranagar 100 Feet Road, Bengaluru",
+        "default_budget": 500,
+    }
+
+    class _TextOnlyRouter:
+        def __init__(self, reply_text: str | None) -> None:
+            self.reply_text = reply_text
+            self.text_prompts: list[str] = []
+
+        async def ainvoke_with_tools(self, _messages, _tools):
+            raise LLMUnavailableError("simulated tool-calling failure")
+
+        async def ainvoke_text(self, messages, *, timeout_seconds: float = 6.0) -> str:
+            self.text_prompts.append(str(messages[-1].content))
+            if self.reply_text is None:
+                raise LLMUnavailableError("simulated text outage")
+            return self.reply_text
+
+    # (a) Chutney follow-up with tool-calling down but ainvoke_text healthy.
+    chutney_router = _TextOnlyRouter(
+        "Sweet Corner 85 hasn't mentioned which chutney comes with Mysore Masala Dosa in their menu. "
+        "You can check with the restaurant directly if it matters for allergies."
+    )
+    chutney_res = await run_genie_turn(
+        user_message="About Mysore Masala Dosa (Regular) at Sweet Corner 85: what chutney we get with this item",
+        action=None,
+        profile_dict=profile,
+        history_messages=[],
+        pending_confirmation_id=None,
+        pending_high_value_step=0,
+        mcp_client=mcp,
+        llm_router=chutney_router,  # type: ignore[arg-type]
+    )
+    assert chutney_res.provider == "llm-text-fallback"
+    assert "hasn't mentioned" in chutney_res.assistant_text.lower()
+    assert "`what chutney" not in chutney_res.assistant_text.lower()
+    assert "listed_safe_dishes" in chutney_router.text_prompts[0]
+
+    # (b) Chutney follow-up when text LLM is ALSO unavailable -> natural honest fallback.
+    offline_router = _TextOnlyRouter(None)
+    offline_res = await run_genie_turn(
+        user_message="About Mysore Masala Dosa (Regular) at Sweet Corner 85: what chutney we get with this item",
+        action=None,
+        profile_dict=profile,
+        history_messages=[],
+        pending_confirmation_id=None,
+        pending_high_value_step=0,
+        mcp_client=mcp,
+        llm_router=offline_router,  # type: ignore[arg-type]
+    )
+    assert "hasn't mentioned that detail" in offline_res.assistant_text.lower()
+    assert "`what chutney" not in offline_res.assistant_text.lower()
+
+    # (c) Zero-match "Can I get a veg Indian thali" in Bengaluru -> fetches real alternatives & reasons.
+    thali_router = _TextOnlyRouter(
+        "There's no literal veg Indian thali listed in Bengaluru right now, so here are the closest "
+        "safe dishes you can pair instead."
+    )
+    thali_res = await run_genie_turn(
+        user_message="Can I get a veg Indian thali",
+        action=None,
+        profile_dict=profile,
+        history_messages=[],
+        pending_confirmation_id=None,
+        pending_high_value_step=0,
+        mcp_client=mcp,
+        llm_router=thali_router,  # type: ignore[arg-type]
+    )
+    assert thali_res.provider == "llm-text-fallback"
+    assert "thali" in thali_res.assistant_text.lower()
+    assert thali_res.search_results == []
+    prompt_payload = json.loads(thali_router.text_prompts[0])
+    assert len(prompt_payload["safe_alternatives"]) > 0
+
