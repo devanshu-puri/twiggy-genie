@@ -250,8 +250,8 @@ class LLMRouter:
                         (is_rate_limit and not has_next) or (is_tool_400 and attempt == 0)
                     )
                     if can_retry:
-                        delay = self._retry_base_delay * (2**attempt) + random.uniform(0.1, 0.4)
-                        await asyncio.sleep(min(delay, 3.5))
+                        delay = self._retry_base_delay * (2**attempt) + random.uniform(0.1, 0.35)
+                        await asyncio.sleep(min(delay, 1.5))
                         continue
 
                     if has_next and (
