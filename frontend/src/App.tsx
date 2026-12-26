@@ -15,7 +15,9 @@ import {
   type HealthResponse,
   type StoredAuth,
 } from "./lib/api";
-import { LanguageProvider } from "./lib/LanguageContext";
+import { LanguageProvider, useLanguage } from "./lib/LanguageContext";
+import { PAGE_STRINGS, trAllergen, trCity } from "./lib/i18nEnums";
+import { translateDietLabel } from "./lib/i18n";
 import BreakItLab from "./pages/BreakItLab";
 import BrowsePage from "./pages/BrowsePage";
 import ConnectAiPage from "./pages/ConnectAiPage";
@@ -24,6 +26,16 @@ import GenieWorkspace from "./pages/GenieWorkspace";
 import GroupOrderPage from "./pages/GroupOrderPage";
 
 export default function App() {
+  return (
+    <LanguageProvider>
+      <AppInner />
+    </LanguageProvider>
+  );
+}
+
+function AppInner() {
+  const { language, t } = useLanguage();
+  const ps = PAGE_STRINGS[language];
   const [pathname, setPathname] = useState(() => window.location.pathname);
   const [auth, setAuth] = useState<StoredAuth | null>(() => loadStoredAuth());
   const [health, setHealth] = useState<HealthResponse | null>(null);
@@ -178,7 +190,7 @@ export default function App() {
         </div>
 
         <h1 className="text-4xl font-bold leading-tight tracking-tight text-[var(--text-primary)] sm:text-5xl">
-          Genie you can trust with your wallet.
+          {ps.authTagline}
         </h1>
         <p className="max-w-lg text-base leading-relaxed text-[var(--text-muted)]">
           The AI proposes, the code decides, the human approves. Sign in to chat with Genie over
@@ -241,12 +253,12 @@ export default function App() {
           className="mb-4 flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-[#FC8019]/45 bg-[#FC8019]/12 py-2.5 text-sm font-semibold text-[#FFD1B3] transition hover:border-[#FC8019]/75 hover:bg-[#FC8019]/20 disabled:opacity-50"
         >
           <ShieldCheck className="h-4 w-4 text-[#FC8019]" />
-          {submitting ? "Starting guest session..." : "Try as Guest (No Sign-Up)"}
+          {submitting ? ps.startingGuest : ps.guestBtn}
         </button>
 
         <div className="mb-4 flex items-center gap-3 text-[11px] text-[var(--text-muted)]">
           <span className="h-px flex-1 bg-white/10" />
-          <span>or use your account</span>
+          <span>{ps.orUseAccount}</span>
           <span className="h-px flex-1 bg-white/10" />
         </div>
 
@@ -260,7 +272,7 @@ export default function App() {
                 : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
             }`}
           >
-            Create account
+            {ps.createAccount}
           </button>
           <button
             type="button"
@@ -271,7 +283,7 @@ export default function App() {
                 : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
             }`}
           >
-            Sign in
+            {ps.signIn}
           </button>
         </div>
 
@@ -320,7 +332,7 @@ export default function App() {
                         : "border-white/10 bg-white/5 text-[var(--text-muted)]"
                     }`}
                   >
-                    {d}
+                    {translateDietLabel(d, t)}
                   </button>
                 ))}
               </div>
@@ -339,7 +351,7 @@ export default function App() {
                           : "border-white/10 bg-white/5 text-[var(--text-muted)]"
                       }`}
                     >
-                      {item.replace("_", " ")}
+                      {trAllergen(item, language)}
                     </button>
                   );
                 })}
@@ -353,7 +365,7 @@ export default function App() {
                 >
                   {CITIES.map((c) => (
                     <option key={c} value={c}>
-                      {c}
+                      {trCity(c, language)}
                     </option>
                   ))}
                 </select>
@@ -385,10 +397,10 @@ export default function App() {
             className="w-full cursor-pointer rounded-xl bg-gradient-to-r from-[#FF5200] to-[#FC8019] py-2.5 text-sm font-semibold text-white shadow-[0_8px_24px_-8px_rgba(255,82,0,0.65)] transition hover:brightness-110 disabled:opacity-50"
           >
             {submitting
-              ? "Please wait..."
+              ? "..."
               : mode === "signup"
-                ? "Start ordering safely"
-                : "Sign in"}
+                ? ps.startOrdering
+                : ps.signIn}
           </button>
         </form>
       </section>
@@ -396,12 +408,10 @@ export default function App() {
     );
 
   return (
-    <LanguageProvider>
-      <div className="relative min-h-screen bg-[#06070A]">
-        <div className="swiggy-aurora" aria-hidden="true" />
-        <div className="noise-overlay" aria-hidden="true" />
-        <div className="relative z-10 min-h-screen">{content}</div>
-      </div>
-    </LanguageProvider>
+    <div className="relative min-h-screen bg-[#06070A]">
+      <div className="swiggy-aurora" aria-hidden="true" />
+      <div className="noise-overlay" aria-hidden="true" />
+      <div className="relative z-10 min-h-screen">{content}</div>
+    </div>
   );
 }

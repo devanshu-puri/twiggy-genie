@@ -109,7 +109,7 @@ class ChatConfirmRequest(BaseModel):
 
 
 class ChatTranslateRequest(BaseModel):
-    texts: list[str] = Field(..., min_length=1, max_length=25)
+    texts: list[str] = Field(..., min_length=1, max_length=60)
     target_language: Literal["en", "hi", "kn", "te", "ta"]
 
 
@@ -120,23 +120,50 @@ _TRANSLATE_LANG_META: dict[str, tuple[str, str]] = {
     "kn": ("Kannada", "Kannada script"),
     "te": ("Telugu", "Telugu script"),
 }
+_TRANSLATION_CACHE: dict[tuple[str, str], str] = {}
+_TRANSLATION_CACHE_MAX = 5000
 
 
-@router.post("/chat/translate")
-async def translate_chat_messages(
-    payload: ChatTranslateRequest,
-    _current_user: User = Depends(get_current_user),
-    llm_router: LLMRouter = Depends(get_llm_router),
-) -> dict[str, Any]:
-    """Translate visible assistant replies into target_language with 6s graceful fallback."""
-    lang_name, script_name = _TRANSLATE_LANG_META[payload.target_language]
+async def _batch_translate_texts(
+    texts: list[str],
+    target_language: Literal["en", "hi", "kn", "te", "ta"],
+    llm_router: LLMRouter,
+) -> tuple[list[str], bool]:
+    """Cached batch translator (deduplicated, 6s timeout, graceful original-text fallback)."""
+    if target_language == "en":
+        return list(texts), False
+
+    results: list[str | None] = [None] * len(texts)
+    missing_unique: list[str] = []
+    missing_set: set[str] = set()
+
+    for idx, raw_text in enumerate(texts):
+        cleaned_key = raw_text.strip()
+        if not cleaned_key:
+            results[idx] = raw_text
+            continue
+        cached = _TRANSLATION_CACHE.get((target_language, cleaned_key))
+        if cached is not None:
+            results[idx] = cached
+            continue
+        if cleaned_key not in missing_set:
+            missing_set.add(cleaned_key)
+            missing_unique.append(cleaned_key)
+
+    if not missing_unique:
+        return [r if r is not None else texts[i] for i, r in enumerate(results)], True
+
+    lang_name, script_name = _TRANSLATE_LANG_META[target_language]
     system_prompt = (
-        f"You are a concise UI translator. Translate every string in the input JSON array into "
-        f"{lang_name} ({script_name}). Keep restaurant names, dish names, ₹ amounts, and "
-        "ord_/cnf_ IDs verbatim. Return ONLY a valid JSON array of translated strings in the "
+        f"You are a concise Indian food-app translator. Translate every string in the input "
+        f"JSON array naturally into {lang_name} ({script_name}). Translate or transliterate "
+        f"Indian dish and restaurant names into {script_name} (keep trailing digits and size "
+        "hints translated naturally), while keeping ₹ numbers, ord_... IDs, and cnf_... IDs "
+        "completely verbatim. Return ONLY a valid JSON array of translated strings in the "
         "exact same order and length — no markdown fences, no commentary."
     )
-    user_prompt = json.dumps(payload.texts, ensure_ascii=False)
+    user_prompt = json.dumps(missing_unique, ensure_ascii=False)
+    translated_ok = False
     try:
         raw = await llm_router.ainvoke_text(
             [SystemMessage(content=system_prompt), HumanMessage(content=user_prompt)],
@@ -148,19 +175,56 @@ async def translate_chat_messages(
             if cleaned.lower().startswith("json"):
                 cleaned = cleaned[4:].strip()
         parsed = json.loads(cleaned)
-        if isinstance(parsed, list) and len(parsed) == len(payload.texts):
-            return {
-                "target_language": payload.target_language,
-                "translations": [str(item) for item in parsed],
-                "translated": True,
-            }
+        if isinstance(parsed, list) and len(parsed) == len(missing_unique):
+            if len(_TRANSLATION_CACHE) + len(missing_unique) > _TRANSLATION_CACHE_MAX:
+                _TRANSLATION_CACHE.clear()
+            for src, dst in zip(missing_unique, parsed, strict=True):
+                _TRANSLATION_CACHE[(target_language, src)] = str(dst)
+            translated_ok = True
     except (LLMUnavailableError, json.JSONDecodeError, ValueError, TypeError) as exc:
-        logger.warning("Chat translate fallback (%s): %s", payload.target_language, type(exc).__name__)
+        logger.warning("Translate fallback (%s): %s", target_language, type(exc).__name__)
 
+    out: list[str] = []
+    for idx, raw_text in enumerate(texts):
+        if results[idx] is not None:
+            out.append(results[idx])  # type: ignore[arg-type]
+        else:
+            key = raw_text.strip()
+            out.append(_TRANSLATION_CACHE.get((target_language, key), raw_text))
+    return out, translated_ok
+
+
+@router.post("/translate")
+async def translate_texts_endpoint(
+    payload: ChatTranslateRequest,
+    _current_user: User = Depends(get_current_user),
+    llm_router: LLMRouter = Depends(get_llm_router),
+) -> dict[str, Any]:
+    """Cached batch translation endpoint for chat bubbles, dishes, restaurants, and checks."""
+    translations, translated = await _batch_translate_texts(
+        payload.texts, payload.target_language, llm_router
+    )
     return {
         "target_language": payload.target_language,
-        "translations": list(payload.texts),
-        "translated": False,
+        "translations": translations,
+        "translated": translated,
+    }
+
+
+@router.post("/chat/translate")
+async def translate_chat_messages(
+    payload: ChatTranslateRequest,
+    _current_user: User = Depends(get_current_user),
+    llm_router: LLMRouter = Depends(get_llm_router),
+) -> dict[str, Any]:
+    """Backwards-compatible alias delegating to the cached batch translator."""
+    translations, translated = await _batch_translate_texts(
+        payload.texts, payload.target_language, llm_router
+    )
+    return {
+        "target_language": payload.target_language,
+        "translations": translations,
+        "translated": translated,
     }
 
 

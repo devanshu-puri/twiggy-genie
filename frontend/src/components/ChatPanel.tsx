@@ -14,8 +14,8 @@ import {
   X,
 } from "lucide-react";
 import { getLanguageOption, type LanguageCode } from "../lib/i18n";
+import { useTranslatedTexts } from "../hooks/useTranslatedTexts";
 import {
-  translateChatMessages,
   type ChatSessionSummary,
   type SearchResultCard,
   type SelectedContext,
@@ -353,67 +353,14 @@ export default function ChatPanel({
         ? suggestionRow2
         : langOpt.marqueeRow2;
   const quickIdeas = [...activeRow1, ...activeRow2];
-  const [translationCache, setTranslationCache] = useState<Record<string, string>>({});
-  const [translatingIds, setTranslatingIds] = useState<Record<string, boolean>>({});
-  const translationInFlight = useRef<Set<string>>(new Set());
-
-  // Translate existing visible assistant replies when switching language mid-chat.
-  useEffect(() => {
-    if (!authToken || streaming) return;
-    if (language === "en") return;
-    const targets = messages.filter((m) => {
-      if (m.role !== "assistant" || !m.content || m.isError) return false;
-      const key = `${m.id}::${language}`;
-      return !translationCache[key] && !translationInFlight.current.has(key);
-    });
-    if (targets.length === 0) return;
-
-    targets.forEach((m) => translationInFlight.current.add(`${m.id}::${language}`));
-    setTranslatingIds((prev) => {
-      const next = { ...prev };
-      targets.forEach((m) => {
-        next[`${m.id}::${language}`] = true;
-      });
-      return next;
-    });
-
-    let cancelled = false;
-    void translateChatMessages(
-      authToken,
-      targets.map((m) => m.content),
-      language,
-    )
-      .then((res) => {
-        if (cancelled) return;
-        setTranslationCache((prev) => {
-          const next = { ...prev };
-          targets.forEach((m, idx) => {
-            const val = res.translations[idx];
-            if (val) next[`${m.id}::${language}`] = val;
-          });
-          return next;
-        });
-      })
-      .catch(() => {
-        // Graceful fallback to original text on transient network/LLM error
-      })
-      .finally(() => {
-        targets.forEach((m) => translationInFlight.current.delete(`${m.id}::${language}`));
-        if (!cancelled) {
-          setTranslatingIds((prev) => {
-            const next = { ...prev };
-            targets.forEach((m) => {
-              delete next[`${m.id}::${language}`];
-            });
-            return next;
-          });
-        }
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [authToken, language, messages, streaming, translationCache]);
+  const assistantTexts = messages
+    .filter((m) => m.role === "assistant" && m.content && !m.isError)
+    .map((m) => m.content);
+  const { tr: trMsg, translating: messagesTranslating } = useTranslatedTexts(
+    assistantTexts,
+    language,
+    authToken,
+  );
   const [draft, setDraft] = useState("");
   const [ideasOpen, setIdeasOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -811,13 +758,16 @@ export default function ChatPanel({
           ) : (
           messages.map((msg) => {
             const isSpeaking = speakingId === msg.id;
-            const cacheKey = `${msg.id}::${language}`;
             const displayContent =
               msg.role === "assistant" && !msg.isError && language !== "en"
-                ? translationCache[cacheKey] ?? msg.content
+                ? trMsg(msg.content)
                 : msg.content;
             const isTranslating = Boolean(
-              msg.role === "assistant" && !msg.isError && language !== "en" && translatingIds[cacheKey],
+              msg.role === "assistant" &&
+                !msg.isError &&
+                language !== "en" &&
+                messagesTranslating &&
+                displayContent === msg.content,
             );
             const hasCards = Boolean(msg.searchResults && msg.searchResults.length > 0);
             const isLoadingBubble =
@@ -893,6 +843,7 @@ export default function ChatPanel({
                     <RestaurantCarousel
                       cards={msg.searchResults}
                       busy={streaming || confirmBusy}
+                      authToken={authToken}
                       onAskMoreDish={onAskMoreDish}
                       onAddToCart={onAddCardToCart}
                     />
@@ -922,6 +873,7 @@ export default function ChatPanel({
                       highValueStep={pendingHighValueStep}
                       isActive={pendingConfirmationId === msg.trustReceipt.confirmation_id}
                       busy={confirmBusy || streaming}
+                      authToken={authToken}
                       onConfirm={onConfirm}
                       onCancel={onCancelPreview}
                     />

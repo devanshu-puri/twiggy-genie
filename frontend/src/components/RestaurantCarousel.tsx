@@ -8,13 +8,16 @@ import {
   Star,
   Tag,
 } from "lucide-react";
+import { useTranslatedTexts } from "../hooks/useTranslatedTexts";
 import type { SearchResultCard } from "../lib/api";
-import { translateBadgeLabel, translateDietLabel, translateSpiceLabel } from "../lib/i18n";
+import { translateBadgeLabel, translateDietLabel } from "../lib/i18n";
+import { PAGE_STRINGS, trSpiceDetailed } from "../lib/i18nEnums";
 import { useLanguage } from "../lib/LanguageContext";
 
 interface Props {
   cards: SearchResultCard[];
   busy: boolean;
+  authToken?: string | null;
   onAskMoreDish: (card: SearchResultCard, question: string) => void;
   onAddToCart: (card: SearchResultCard) => void;
 }
@@ -22,12 +25,16 @@ interface Props {
 export default function RestaurantCarousel({
   cards,
   busy,
+  authToken,
   onAskMoreDish,
   onAddToCart,
 }: Props) {
   const scrollerRef = useRef<HTMLDivElement>(null);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
-  const { t } = useLanguage();
+  const { language, t } = useLanguage();
+  const ps = PAGE_STRINGS[language];
+  const dynamicTexts = cards.flatMap((c) => [c.restaurant_name, c.dish_name, c.highlight]);
+  const { tr, translating } = useTranslatedTexts(dynamicTexts, language, authToken);
 
   if (!cards.length) return null;
 
@@ -38,8 +45,13 @@ export default function RestaurantCarousel({
   return (
     <div className="mt-3 w-full">
       <div className="mb-2 flex items-center justify-between gap-2">
-        <p className="text-[11px] font-medium text-[var(--text-muted)]">
-          {cards.length === 1 ? t.safeMatchesOne : t.safeMatchesMany(cards.length)}
+        <p className="flex items-center gap-2 text-[11px] font-medium text-[var(--text-muted)]">
+          <span>{cards.length === 1 ? t.safeMatchesOne : t.safeMatchesMany(cards.length)}</span>
+          {translating ? (
+            <span className="rounded-full bg-[#FC8019]/15 px-2 py-0.5 text-[10px] text-[#FFD1B3]">
+              {t.translating}
+            </span>
+          ) : null}
         </p>
         {cards.length > 1 ? (
           <div className="hidden items-center gap-1 sm:flex">
@@ -109,7 +121,7 @@ export default function RestaurantCarousel({
 
                   <div>
                     <h4 className="truncate text-sm font-bold text-[var(--text-primary)]">
-                      {card.restaurant_name}
+                      {tr(card.restaurant_name)}
                     </h4>
                     <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-[var(--text-muted)]">
                       <span className="inline-flex items-center gap-1 font-semibold text-[#FFD1B3]">
@@ -119,14 +131,14 @@ export default function RestaurantCarousel({
                       <span>·</span>
                       <span className="inline-flex items-center gap-0.5">
                         <MapPin className="h-3 w-3" />
-                        {card.distance_km.toFixed(1)} km
+                        {card.distance_km.toFixed(1)} {ps.kmUnit}
                       </span>
                     </div>
                   </div>
 
                   <div className="flex items-baseline justify-between gap-2 rounded-xl border border-white/8 bg-[#08090C]/90 px-3 py-2">
                     <span className="min-w-0 truncate text-xs font-medium text-[var(--text-primary)]">
-                      {card.dish_name}
+                      {tr(card.dish_name)}
                     </span>
                     <span className="shrink-0 font-mono text-sm font-semibold tabular-nums text-[#FC8019]">
                       ₹{card.price}
@@ -138,7 +150,7 @@ export default function RestaurantCarousel({
                       {card.jain_friendly ? t.jain : translateDietLabel(card.veg_type, t)}
                     </span>
                     <span className="rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5 text-white/75">
-                      {translateSpiceLabel(card.spice_level, t)}
+                      {trSpiceDetailed(card.spice_level, language)}
                     </span>
                     <span className="rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5 font-mono tabular-nums text-white/75">
                       ~{card.eta_minutes} {t.minUnit}
@@ -146,7 +158,7 @@ export default function RestaurantCarousel({
                   </div>
 
                   <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">
-                    {card.highlight}
+                    {tr(card.highlight)}
                   </p>
                 </div>
 

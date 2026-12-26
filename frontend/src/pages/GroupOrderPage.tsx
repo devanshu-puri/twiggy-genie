@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Plus, Users } from "lucide-react";
 import AppHeader from "../components/AppHeader";
+import { PAGE_STRINGS } from "../lib/i18nEnums";
+import { useLanguage } from "../lib/LanguageContext";
 import {
   ALLERGENS,
   DIETS,
@@ -29,6 +31,8 @@ export default function GroupOrderPage({ codeFromRoute, auth, onNavigate }: Prop
   const [dishId, setDishId] = useState("D0001");
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const { language } = useLanguage();
+  const ps = PAGE_STRINGS[language];
 
   const loadRoom = useCallback(async (code: string) => {
     try {
@@ -110,12 +114,9 @@ export default function GroupOrderPage({ codeFromRoute, auth, onNavigate }: Prop
           <div>
             <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight text-white sm:text-3xl">
               <Users className="h-6 w-6 text-[#FC8019]" />
-              Group orders {group ? `· ${group.code}` : ""}
+              {ps.groupTitle} {group ? `· ${group.code}` : ""}
             </h1>
-            <p className="mt-1 text-sm text-[var(--text-muted)]">
-              Every dish is checked against the individual member&apos;s diet and allergen rules with
-              an automatic split bill.
-            </p>
+            <p className="mt-1 text-sm text-[var(--text-muted)]">{ps.groupSubtitle}</p>
           </div>
 
         {!group ? (

@@ -31,9 +31,10 @@ import {
   type TrustReceiptPayload,
 } from "../lib/api";
 import {
-  shortMealLabel,
+  translateDietLabel,
   type LanguageCode,
 } from "../lib/i18n";
+import { trCity, trMealSlot } from "../lib/i18nEnums";
 import { useLanguage } from "../lib/LanguageContext";
 import type { AgentPillState } from "../components/AgentStatusPill";
 import AppHeader from "../components/AppHeader";
@@ -765,13 +766,13 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
         >
           <CloudSun className="h-3 w-3 shrink-0 text-[#FC8019]" />
           <span className="truncate">
-            {profile.city} · {profile.diet}
+            {trCity(profile.city, language)} · {translateDietLabel(profile.diet, t)}
             {contextInfo?.weather?.temperature_c !== null &&
             contextInfo?.weather?.temperature_c !== undefined
               ? ` · ${contextInfo.weather.temperature_c.toFixed(0)}°C`
               : ""}
             {contextInfo?.meal.slot
-              ? ` · ${shortMealLabel(contextInfo.meal.slot, contextInfo.meal.label)}`
+              ? ` · ${trMealSlot(contextInfo.meal.slot, language, contextInfo.meal.label)}`
               : ""}
           </span>
         </button>
@@ -821,6 +822,7 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
             activeOrder={activeOrder}
             orders={orders}
             profile={profile}
+            authToken={auth.token}
             busy={cartBusy}
             reorderingOrderId={reorderingOrderId}
             onUpdateQty={(dishId, qty) => void handleUpdateQty(dishId, qty)}
@@ -866,6 +868,7 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
                   activeOrder={activeOrder}
                   orders={orders}
                   profile={profile}
+                  authToken={auth.token}
                   busy={cartBusy}
                   reorderingOrderId={reorderingOrderId}
                   onUpdateQty={(dishId, qty) => void handleUpdateQty(dishId, qty)}

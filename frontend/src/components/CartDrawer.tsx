@@ -10,8 +10,10 @@ import {
   Trash2,
   XCircle,
 } from "lucide-react";
+import { useTranslatedTexts } from "../hooks/useTranslatedTexts";
 import type { Cart, Order, UserProfile } from "../lib/api";
 import { translateDietLabel } from "../lib/i18n";
+import { PAGE_STRINGS, trAllergen, trCity, trOrderStatus } from "../lib/i18nEnums";
 import { useLanguage } from "../lib/LanguageContext";
 
 interface Props {
@@ -19,6 +21,7 @@ interface Props {
   activeOrder: Order | null;
   orders?: Order[];
   profile?: UserProfile;
+  authToken?: string | null;
   busy: boolean;
   reorderingOrderId?: string | null;
   onUpdateQty: (dishId: string, quantity: number) => void;
@@ -56,6 +59,7 @@ export default function CartDrawer({
   activeOrder,
   orders = [],
   profile,
+  authToken,
   busy,
   reorderingOrderId = null,
   onUpdateQty,
@@ -64,7 +68,15 @@ export default function CartDrawer({
   onReorderOrder,
 }: Props) {
   const [tab, setTab] = useState<"cart" | "orders">("cart");
-  const { t } = useLanguage();
+  const { language, t } = useLanguage();
+  const ps = PAGE_STRINGS[language];
+  const dynamicTexts = [
+    cart.restaurant_name,
+    ...cart.items.map((i) => i.name),
+    activeOrder?.restaurant_name,
+    ...orders.flatMap((o) => [o.restaurant_name, ...o.items.map((it) => it.dish_name ?? it.name)]),
+  ];
+  const { tr } = useTranslatedTexts(dynamicTexts, language, authToken);
   const itemCount = cart.items.reduce((sum, i) => sum + i.quantity, 0);
 
   return (
@@ -137,7 +149,7 @@ export default function CartDrawer({
                     </p>
                     <div className="flex flex-wrap gap-1.5">
                       <span className="rounded-full border border-white/[0.08] bg-black/30 px-2.5 py-0.5 text-[11px] text-white/80">
-                        {profile.city}
+                        {trCity(profile.city, language)}
                       </span>
                       <span className="rounded-full border border-emerald-400/25 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] capitalize text-emerald-200">
                         {translateDietLabel(profile.diet, t)}
@@ -147,7 +159,7 @@ export default function CartDrawer({
                           key={allergen}
                           className="rounded-full border border-red-400/25 bg-red-500/10 px-2.5 py-0.5 text-[11px] text-red-200"
                         >
-                          no {allergen.replace("_", " ")}
+                          {ps.noPrefix} {trAllergen(allergen, language)}
                         </span>
                       ))}
                       <span className="rounded-full border border-white/[0.08] bg-black/30 px-2.5 py-0.5 font-mono text-[11px] tabular-nums text-white/80">
@@ -160,7 +172,7 @@ export default function CartDrawer({
             ) : (
               <div className="space-y-3">
                 <div>
-                  <p className="text-xs font-semibold text-white">{cart.restaurant_name}</p>
+                  <p className="text-xs font-semibold text-white">{tr(cart.restaurant_name ?? "")}</p>
                   <p className="mt-0.5 flex items-center gap-1 text-[11px] text-[var(--text-muted)]">
                     <Clock className="h-3 w-3 text-[#FC8019]" />
                     <span className="font-mono tabular-nums">
@@ -177,7 +189,7 @@ export default function CartDrawer({
                       className="flex items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-black/25 p-2.5"
                     >
                       <div className="min-w-0">
-                        <p className="truncate text-xs font-medium text-white">{item.name}</p>
+                        <p className="truncate text-xs font-medium text-white">{tr(item.name)}</p>
                         <p className="font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
                           ₹{item.unit_price} · {item.dish_id}
                         </p>
@@ -247,12 +259,12 @@ export default function CartDrawer({
                   <span
                     className={`rounded-full border px-2.5 py-0.5 text-[10.5px] font-medium ${statusPillClasses(activeOrder.status)}`}
                   >
-                    {activeOrder.status.replace(/_/g, " ")}
+                    {trOrderStatus(activeOrder.status, language)}
                   </span>
                 </div>
 
                 <p className="font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
-                  {activeOrder.order_id} · {activeOrder.restaurant_name} · ₹{activeOrder.total}
+                  {activeOrder.order_id} · {tr(activeOrder.restaurant_name)} · ₹{activeOrder.total}
                 </p>
 
                 <ol className="mt-2.5 space-y-1.5">
@@ -274,7 +286,7 @@ export default function CartDrawer({
                             : "font-medium text-white"
                         }
                       >
-                        {step.status.replace(/_/g, " ")}
+                        {trOrderStatus(step.status, language)}
                       </span>
                     </li>
                   ))}
@@ -316,7 +328,7 @@ export default function CartDrawer({
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <p className="truncate text-xs font-semibold text-white">
-                        {order.restaurant_name}
+                        {tr(order.restaurant_name)}
                       </p>
                       <p className="mt-0.5 text-[10.5px] text-[var(--text-muted)]">
                         {formatOrderTimestamp(order.placed_at)}
@@ -326,7 +338,7 @@ export default function CartDrawer({
                       <span
                         className={`rounded-full border px-2 py-0.5 text-[9.5px] font-semibold tracking-wide ${statusPillClasses(order.status)}`}
                       >
-                        {order.status.replace(/_/g, " ")}
+                        {trOrderStatus(order.status, language)}
                       </span>
                       <span className="font-mono text-xs font-semibold tabular-nums text-[#FC8019]">
                         ₹{order.total}
@@ -342,7 +354,7 @@ export default function CartDrawer({
                           className="flex items-start justify-between gap-2 text-[11px]"
                         >
                           <span className="min-w-0 break-words text-white/85">
-                            {item.quantity}× {item.dish_name ?? item.name}
+                            {item.quantity}× {tr(item.dish_name ?? item.name)}
                           </span>
                           <span className="shrink-0 font-mono tabular-nums text-[var(--text-muted)]">
                             ₹{item.line_total}

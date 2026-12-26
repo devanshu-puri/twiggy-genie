@@ -280,7 +280,9 @@ async def test_chat_translate_endpoint_success_and_graceful_fallback(tmp_path) -
     from app.database import get_db
     from app.main import create_app
     from app.models import Base
-    from app.routers.chat import get_llm_router
+    from app.routers.chat import _TRANSLATION_CACHE, get_llm_router
+
+    _TRANSLATION_CACHE.clear()
 
     db_file = tmp_path / "translate.db"
     engine = create_async_engine(f"sqlite+aiosqlite:///{db_file.as_posix()}")
@@ -330,14 +332,97 @@ async def test_chat_translate_endpoint_success_and_graceful_fallback(tmp_path) -
         assert "cnf_1234" in body["translations"][0]
 
         app.dependency_overrides[get_llm_router] = lambda: _FakeTranslateRouter(fail=True)
+        uncached = ["Uncached message during outage — ₹199."]
         fb_resp = await client.post(
             "/api/chat/translate",
-            json={"texts": original, "target_language": "ta"},
+            json={"texts": uncached, "target_language": "ta"},
             headers=headers,
         )
         assert fb_resp.status_code == 200
         fb_body = fb_resp.json()
         assert fb_body["translated"] is False
-        assert fb_body["translations"] == original
+        assert fb_body["translations"] == uncached
+
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_api_translate_caches_and_preserves_ids_and_currency(tmp_path) -> None:
+    import httpx
+    from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+
+    from app.agent.graph import _localized_gate_text
+    from app.database import get_db
+    from app.main import create_app
+    from app.models import Base
+    from app.routers.chat import _TRANSLATION_CACHE, get_llm_router
+
+    _TRANSLATION_CACHE.clear()
+    db_file = tmp_path / "translate_cache.db"
+    engine = create_async_engine(f"sqlite+aiosqlite:///{db_file.as_posix()}")
+    factory = async_sessionmaker(bind=engine, class_=AsyncSession, expire_on_commit=False)
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+
+    calls = {"count": 0}
+
+    class _CountingTranslateRouter:
+        async def ainvoke_text(self, _messages, *, timeout_seconds: float = 6.0) -> str:
+            calls["count"] += 1
+            return '["மைசூர் மசாலா தோசை (பெரியது)", "தேசி கிச்சன் 74 — ₹240 ord_abc123"]'
+
+    app = create_app()
+
+    async def _override_db():
+        async with factory() as session:
+            yield session
+
+    app.dependency_overrides[get_db] = _override_db
+    app.dependency_overrides[get_llm_router] = lambda: _CountingTranslateRouter()
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        tok = (
+            await client.post("/api/eval/token", json={"diet": "veg", "city": "Chennai"})
+        ).json()["token"]
+        headers = {"Authorization": f"Bearer {tok}"}
+
+        payload = {
+            "target_language": "ta",
+            "texts": [
+                "Mysore Masala Dosa (Large)",
+                "Desi Kitchen 74 — ₹240 ord_abc123",
+                "Mysore Masala Dosa (Large)",  # duplicate deduplicated in batch
+            ],
+        }
+        r1 = await client.post("/api/translate", json=payload, headers=headers)
+        assert r1.status_code == 200
+        d1 = r1.json()
+        assert d1["translated"] is True
+        assert d1["translations"][0] == "மைசூர் மசாலா தோசை (பெரியது)"
+        assert d1["translations"][2] == "மைசூர் மசாலா தோசை (பெரியது)"
+        assert "₹240" in d1["translations"][1]
+        assert "ord_abc123" in d1["translations"][1]
+        assert calls["count"] == 1
+
+        # Second identical request must hit server cache with 0 LLM calls.
+        r2 = await client.post("/api/translate", json=payload, headers=headers)
+        assert r2.status_code == 200
+        assert r2.json()["translations"] == d1["translations"]
+        assert calls["count"] == 1
+
+    # Verify non-English deterministic order confirmation template.
+    ta_placed = _localized_gate_text(
+        "placed",
+        "ta",
+        order_id="ord_xyz",
+        restaurant_name="Desi Kitchen 74",
+        total=240,
+        delivery_address="Adyar",
+        eta=25,
+    )
+    assert "ஆர்டர் உறுதி செய்யப்பட்டது" in ta_placed
+    assert "ord_xyz" in ta_placed
+    assert "₹240" in ta_placed
 
     await engine.dispose()

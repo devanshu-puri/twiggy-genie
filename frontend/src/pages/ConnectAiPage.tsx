@@ -15,6 +15,8 @@ import {
   XCircle,
 } from "lucide-react";
 import AppHeader from "../components/AppHeader";
+import { PAGE_STRINGS } from "../lib/i18nEnums";
+import { useLanguage } from "../lib/LanguageContext";
 import {
   AuthExpiredError,
   fetchMcpActivity,
@@ -140,6 +142,8 @@ export default function ConnectAiPage({ auth, onGuestLogin, onSignOut, onNavigat
 
   const [activity, setActivity] = useState<McpActivityItem[]>([]);
   const [activityLoading, setActivityLoading] = useState(false);
+  const { language } = useLanguage();
+  const ps = PAGE_STRINGS[language];
   const [error, setError] = useState<string | null>(null);
 
   const rawToken = mintedToken ?? auth?.mcpToken ?? "";
@@ -232,12 +236,9 @@ export default function ConnectAiPage({ auth, onGuestLogin, onSignOut, onNavigat
           <div className="space-y-1">
             <h1 className="flex items-center gap-2.5 text-2xl font-bold tracking-tight text-white sm:text-3xl">
               <Plug className="h-6 w-6 text-emerald-400" />
-              Connect any AI over MCP
+              {ps.connectTitle}
             </h1>
-            <p className="text-sm text-[var(--text-muted)]">
-              One remote Streamable HTTP endpoint (<code>{mcpUrl}</code>) with exact 8 tools and
-              code-level safety guardrails.
-            </p>
+            <p className="text-sm text-[var(--text-muted)]">{ps.connectSubtitle}</p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -248,7 +249,7 @@ export default function ConnectAiPage({ auth, onGuestLogin, onSignOut, onNavigat
               className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-gradient-to-r from-[#FF5200] to-[#FC8019] px-4 py-2 text-xs font-semibold text-white shadow-lg shadow-[#FC8019]/20 transition hover:brightness-110 disabled:opacity-50"
             >
               <KeyRound className="h-3.5 w-3.5" />
-              {minting ? "Minting..." : "Mint fresh token"}
+              {minting ? "..." : ps.mintToken}
             </button>
 
             <button
@@ -258,7 +259,7 @@ export default function ConnectAiPage({ auth, onGuestLogin, onSignOut, onNavigat
               className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-emerald-400/40 bg-emerald-500/12 px-4 py-2 text-xs font-semibold text-emerald-200 transition hover:bg-emerald-500/20 disabled:opacity-50"
             >
               <Activity className="h-3.5 w-3.5" />
-              {probing ? "Testing..." : "Test /mcp Connection"}
+              {probing ? "..." : ps.testConnection}
             </button>
           </div>
         </header>

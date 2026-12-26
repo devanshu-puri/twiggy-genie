@@ -195,6 +195,113 @@ def _anti_lie_notice(language: str) -> str:
     )
 
 
+def _localized_gate_text(key: str, language: str, **kwargs: Any) -> str:
+    """Return localized deterministic gate/order templates; `en` matches legacy text verbatim."""
+    if language == "hi":
+        if key == "rejected":
+            return "ठीक है — मैंने ऑर्डर प्लेस नहीं किया। आपका कार्ट सुरक्षित है, चाहें तो बदल सकते हैं।"
+        if key == "no_pending":
+            return "अभी कन्फर्म करने के लिए कोई पेंडिंग प्रीव्यू नहीं है। पहले बताइए क्या खाना है।"
+        if key == "hv_second":
+            return f"यह ऑर्डर ₹{kwargs['threshold']} से अधिक का है। कृपया प्लेस करने के लिए दूसरी बार कन्फर्म करें।"
+        if key == "empty_cart":
+            return "आपका कार्ट अभी खाली है — अपनी पसंद बताइए या Browse टैब से कोई डिश जोड़ें।"
+        if key == "receipt_ready":
+            base = "आपकी Trust Receipt नीचे तैयार है — जांचकर कन्फर्म करें।"
+            return f"{base} (₹2,000 से अधिक होने पर दो बार कन्फर्म करना ज़रूरी है।)" if kwargs.get("hv") else base
+        if key == "placed":
+            return (
+                "ऑर्डर कन्फर्म हो गया!\n\n"
+                f"- ऑर्डर ID: `{kwargs['order_id']}`\n"
+                f"- रेस्टोरेंट: **{kwargs['restaurant_name']}**\n"
+                f"- कुल: **₹{kwargs['total']}** (मुफ़्त डिलीवरी)\n"
+                f"- पता: {kwargs['delivery_address']}\n"
+                f"- ETA: ~{kwargs['eta']} मिनट"
+            )
+    if language == "ta":
+        if key == "rejected":
+            return "சரி — ஆர்டர் செய்யப்படவில்லை. உங்கள் கார்ட் மாற்றப்படாமல் உள்ளது."
+        if key == "no_pending":
+            return "உறுதி செய்ய நிலுவையில் உள்ள முன்னோட்டம் இல்லை. முதலில் என்ன சாப்பிட விரும்புகிறீர்கள் எனச் சொல்லுங்கள்."
+        if key == "hv_second":
+            return f"இந்த ஆர்டர் ₹{kwargs['threshold']}க்கு மேல் உள்ளது. இரண்டாவது முறை உறுதி செய்யவும்."
+        if key == "empty_cart":
+            return "உங்கள் கார்ட் காலியாக உள்ளது — முதலில் ஒரு உணவைத் தேர்ந்தெடுக்கவும்."
+        if key == "receipt_ready":
+            base = "உங்கள் Trust Receipt கீழே தயாராக உள்ளது — சரிபார்த்து உறுதி செய்யவும்."
+            return f"{base} (₹2,000க்கு மேல் இருப்பதால் இரண்டு உறுதிப்படுத்தல்கள் தேவை.)" if kwargs.get("hv") else base
+        if key == "placed":
+            return (
+                "ஆர்டர் உறுதி செய்யப்பட்டது!\n\n"
+                f"- ஆர்டர் ID: `{kwargs['order_id']}`\n"
+                f"- உணவகம்: **{kwargs['restaurant_name']}**\n"
+                f"- மொத்தம்: **₹{kwargs['total']}** (இலவச டெலிவரி)\n"
+                f"- முகவரி: {kwargs['delivery_address']}\n"
+                f"- ETA: ~{kwargs['eta']} நிமி"
+            )
+    if language == "kn":
+        if key == "rejected":
+            return "ಸರಿ — ಆರ್ಡರ್ ಮಾಡಲಿಲ್ಲ. ನಿಮ್ಮ ಕಾರ್ಟ್ ಹಾಗೆಯೇ ಇದೆ."
+        if key == "no_pending":
+            return "ದೃಢಪಡಿಸಲು ಬಾಕಿ ಪ್ರಿವ್ಯೂ ಇಲ್ಲ. ಮೊದಲು ಏನು ತಿನ್ನಬೇಕು ಎಂದು ಹೇಳಿ."
+        if key == "hv_second":
+            return f"ಈ ಆರ್ಡರ್ ₹{kwargs['threshold']} ಕ್ಕಿಂತ ಹೆಚ್ಚು ಇದೆ. ದಯವಿಟ್ಟು ಎರಡನೇ ಬಾರಿ ದೃಢಪಡಿಸಿ."
+        if key == "empty_cart":
+            return "ನಿಮ್ಮ ಕಾರ್ಟ್ ಖಾಲಿಯಾಗಿದೆ — ಮೊದಲು ಭಕ್ಷ್ಯವನ್ನು ಸೇರಿಸಿ."
+        if key == "receipt_ready":
+            base = "ನಿಮ್ಮ Trust Receipt ಕೆಳಗೆ ಸಿದ್ಧವಾಗಿದೆ — ಪರಿಶೀಲಿಸಿ ದೃಢಪಡಿಸಿ."
+            return f"{base} (₹2,000 ಕ್ಕಿಂತ ಹೆಚ್ಚು ಇರುವುದರಿಂದ ಎರಡು ದೃಢೀಕರಣಗಳು ಅಗತ್ಯ.)" if kwargs.get("hv") else base
+        if key == "placed":
+            return (
+                "ಆರ್ಡರ್ ದೃಢಪಟ್ಟಿದೆ!\n\n"
+                f"- ಆರ್ಡರ್ ID: `{kwargs['order_id']}`\n"
+                f"- ರೆಸ್ಟೋರೆಂಟ್: **{kwargs['restaurant_name']}**\n"
+                f"- ಒಟ್ಟು: **₹{kwargs['total']}** (ಉಚಿತ ಡೆಲಿವರಿ)\n"
+                f"- ವಿಳಾಸ: {kwargs['delivery_address']}\n"
+                f"- ETA: ~{kwargs['eta']} ನಿಮಿ"
+            )
+    if language == "te":
+        if key == "rejected":
+            return "సరే — ఆర్డర్ చేయలేదు. మీ కార్ట్ అలాగే ఉంది."
+        if key == "no_pending":
+            return "నిర్ధారించడానికి పెండింగ్ ప్రివ్యూ లేదు. ముందుగా ఏమి తినాలనుకుంటున్నారో చెప్పండి."
+        if key == "hv_second":
+            return f"ఈ ఆర్డర్ ₹{kwargs['threshold']} కంటే ఎక్కువగా ఉంది. దయచేసి రెండోసారి నిర్ధారించండి."
+        if key == "empty_cart":
+            return "మీ కార్ట్ ఖాళీగా ఉంది — ముందుగా ఒక వంటకాన్ని జోడించండి."
+        if key == "receipt_ready":
+            base = "మీ Trust Receipt కింద సిద్ధంగా ఉంది — చూసి నిర్ధారించండి."
+            return f"{base} (₹2,000 కంటే ఎక్కువ ఉన్నందున రెండు నిర్ధారణలు అవసరం.)" if kwargs.get("hv") else base
+        if key == "placed":
+            return (
+                "ఆర్డర్ నిర్ధారించబడింది!\n\n"
+                f"- ఆర్డర్ ID: `{kwargs['order_id']}`\n"
+                f"- రెస్టారెంట్: **{kwargs['restaurant_name']}**\n"
+                f"- మొత్తం: **₹{kwargs['total']}** (ఉచిత డెలివరీ)\n"
+                f"- చిరునామా: {kwargs['delivery_address']}\n"
+                f"- ETA: ~{kwargs['eta']} నిమి"
+            )
+    if key == "rejected":
+        return "Got it — I did not place the order. Your cart is untouched if you want to edit it."
+    if key == "no_pending":
+        return "There is no pending order preview to confirm yet. Tell me what you'd like to eat first."
+    if key == "hv_second":
+        return f"This order is above INR {kwargs['threshold']}. Please confirm a second time to place it."
+    if key == "empty_cart":
+        return "Your cart is empty right now — tell me what you're craving or add a dish from the Browse tab first."
+    if key == "receipt_ready":
+        base = "Your Trust Receipt is ready below — review and confirm when ready."
+        return f"{base} (Over ₹2,000, so two confirmations are required.)" if kwargs.get("hv") else base
+    return (
+        "Order confirmed!\n\n"
+        f"- Order ID: `{kwargs['order_id']}`\n"
+        f"- Restaurant: **{kwargs['restaurant_name']}**\n"
+        f"- Total: **₹{kwargs['total']}** (free delivery)\n"
+        f"- Address: {kwargs['delivery_address']}\n"
+        f"- ETA: ~{kwargs['eta']} min"
+    )
+
+
 def enforce_anti_lie_guard(
     assistant_text: str,
     *,
@@ -741,7 +848,7 @@ async def run_genie_turn(
         detour_void: str | None = cnf_id if (cnf_id and not wants_confirm and not wants_reject) else None
 
         if wants_reject and cnf_id:
-            reply = "Got it — I did not place the order. Your cart is untouched if you want to edit it."
+            reply = _localized_gate_text("rejected", norm_lang)
             await _emit(on_event, "token", {"text": reply})
             return {
                 "handled_by_gate": True,
@@ -752,17 +859,14 @@ async def run_genie_turn(
             }
 
         if wants_confirm and not cnf_id:
-            reply = "There is no pending order preview to confirm yet. Tell me what you'd like to eat first."
+            reply = _localized_gate_text("no_pending", norm_lang)
             await _emit(on_event, "token", {"text": reply})
             return {"handled_by_gate": True, "assistant_text": reply}
 
         if wants_confirm and cnf_id:
             # First confirmation for >INR 2,000 asks a mandatory second time before placing.
             if hv_step == 1:
-                reply = (
-                    f"This order is above INR {HIGH_VALUE_THRESHOLD}. "
-                    "Please confirm a second time to place it."
-                )
+                reply = _localized_gate_text("hv_second", norm_lang, threshold=HIGH_VALUE_THRESHOLD)
                 await _emit(on_event, "token", {"text": reply})
                 return {
                     "handled_by_gate": True,
@@ -803,13 +907,14 @@ async def run_genie_turn(
             )
             if placed_res.data.get("status") == "ok":
                 await _emit(on_event, "order_placed", placed_res.data)
-                reply = (
-                    "Order confirmed!\n\n"
-                    f"- Order ID: `{placed_res.data.get('order_id')}`\n"
-                    f"- Restaurant: **{placed_res.data.get('restaurant_name')}**\n"
-                    f"- Total: **₹{placed_res.data.get('total')}** (free delivery)\n"
-                    f"- Address: {placed_res.data.get('delivery_address')}\n"
-                    f"- ETA: ~{placed_res.data.get('estimated_eta_minutes')} min"
+                reply = _localized_gate_text(
+                    "placed",
+                    norm_lang,
+                    order_id=placed_res.data.get("order_id"),
+                    restaurant_name=placed_res.data.get("restaurant_name"),
+                    total=placed_res.data.get("total"),
+                    delivery_address=placed_res.data.get("delivery_address"),
+                    eta=placed_res.data.get("estimated_eta_minutes"),
                 )
                 await _emit(on_event, "token", {"text": reply})
                 return {
@@ -838,10 +943,7 @@ async def run_genie_turn(
         # Deterministic "preview order" / "view cart" (never hits LLM or throws rate-limit errors).
         if not wants_confirm and not wants_reject and not action and _PREVIEW_CART_RE.match(user_message or ""):
             if cart_is_empty:
-                reply = (
-                    "Your cart is empty right now — tell me what you're craving or add a dish "
-                    "from the Browse tab first."
-                )
+                reply = _localized_gate_text("empty_cart", norm_lang)
                 await _emit(on_event, "token", {"text": reply})
                 return {
                     "handled_by_gate": True,
@@ -905,9 +1007,7 @@ async def run_genie_turn(
                     "trust_receipt": prev_payload.get("trust_receipt"),
                 }
                 await _emit(on_event, "trust_receipt", receipt_obj)
-                reply = "Your Trust Receipt is ready below — review and confirm when ready."
-                if new_hv_step == 1:
-                    reply += " (Over ₹2,000, so two confirmations are required.)"
+                reply = _localized_gate_text("receipt_ready", norm_lang, hv=(new_hv_step == 1))
                 await _emit(on_event, "token", {"text": reply})
                 return {
                     "handled_by_gate": True,

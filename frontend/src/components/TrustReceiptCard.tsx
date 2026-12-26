@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { AlertTriangle, Check, CheckCircle2, Copy, ShieldAlert, ShieldCheck, X } from "lucide-react";
+import { useTranslatedTexts } from "../hooks/useTranslatedTexts";
 import type { TrustReceiptPayload } from "../lib/api";
+import { trCheckName, trReceiptLabel } from "../lib/i18nEnums";
 import { useLanguage } from "../lib/LanguageContext";
 import LiquidGlassButton from "./LiquidGlassButton";
 
@@ -9,6 +11,7 @@ interface Props {
   highValueStep: number;
   isActive: boolean;
   busy: boolean;
+  authToken?: string | null;
   onConfirm: (confirmationId: string) => void;
   onCancel: () => void;
 }
@@ -76,11 +79,18 @@ export default function TrustReceiptCard({
   highValueStep,
   isActive,
   busy,
+  authToken,
   onConfirm,
   onCancel,
 }: Props) {
   const [copied, setCopied] = useState(false);
-  const { t } = useLanguage();
+  const { language, t } = useLanguage();
+  const dynamicTexts = [
+    receipt.restaurant_name,
+    ...receipt.items.map((i) => i.name),
+    ...(receipt.trust_receipt?.checks?.map((c) => c.detail) ?? []),
+  ];
+  const { tr } = useTranslatedTexts(dynamicTexts, language, authToken);
   const needsSecondConfirm = receipt.requires_high_value_reconfirm && highValueStep >= 2;
 
   const handleCopyText = async () => {
@@ -109,45 +119,47 @@ export default function TrustReceiptCard({
             TWIGGY GENIE
           </p>
           <h3 className="mt-1 text-base font-bold uppercase tracking-wide text-[#111214]">
-            {receipt.restaurant_name}
+            {tr(receipt.restaurant_name)}
           </h3>
           <p className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700">
             <ShieldCheck className="h-3.5 w-3.5" />
-            Verified Trust Receipt
+            {trReceiptLabel("VERIFIED", language)}
           </p>
         </div>
 
         {/* Meta info */}
         <div className="mt-3 border-t border-dashed border-black/25 pt-2.5 text-[11px] leading-relaxed text-[#3c3a34]">
           <div className="flex justify-between gap-2">
-            <span className="shrink-0 text-[#6d695f]">REF</span>
+            <span className="shrink-0 text-[#6d695f]">{trReceiptLabel("REF", language)}</span>
             <span className="truncate font-semibold text-[#1a1b1e]">{receipt.confirmation_id}</span>
           </div>
           <div className="flex justify-between gap-2">
-            <span className="shrink-0 text-[#6d695f]">ADDR</span>
+            <span className="shrink-0 text-[#6d695f]">{trReceiptLabel("ADDR", language)}</span>
             <span className="min-w-0 break-words text-right font-medium text-[#1a1b1e]">
               {receipt.delivery_address}
             </span>
           </div>
           <div className="flex justify-between gap-2">
-            <span className="shrink-0 text-[#6d695f]">ETA</span>
-            <span className="font-semibold text-[#1a1b1e]">~{receipt.estimated_eta_minutes} min</span>
+            <span className="shrink-0 text-[#6d695f]">{trReceiptLabel("ETA", language)}</span>
+            <span className="font-semibold text-[#1a1b1e]">
+              ~{receipt.estimated_eta_minutes} {t.minUnit}
+            </span>
           </div>
         </div>
 
         {/* Itemized QTY / ITEM / AMT table */}
         <div className="mt-3 border-t border-dashed border-black/25 pt-2.5">
           <div className="grid grid-cols-[2.2rem_1fr_auto] gap-2 border-b border-dashed border-black/20 pb-1 text-[10px] font-semibold tracking-wider text-[#6d695f]">
-            <span>QTY</span>
-            <span>ITEM</span>
-            <span className="text-right">AMT</span>
+            <span>{trReceiptLabel("QTY", language)}</span>
+            <span>{trReceiptLabel("ITEM", language)}</span>
+            <span className="text-right">{trReceiptLabel("AMT", language)}</span>
           </div>
           <ul className="mt-2 space-y-1.5 text-xs tabular-nums">
             {receipt.items.map((item) => (
               <li key={item.dish_id} className="grid grid-cols-[2.2rem_1fr_auto] items-start gap-2">
                 <span className="font-semibold text-[#3c3a34]">{padQty(item.quantity)}</span>
                 <span className="min-w-0 break-words leading-snug text-[#111214]">
-                  {item.name}{" "}
+                  {tr(item.name)}{" "}
                   <span className="text-[10px] text-[#6d695f]">({item.dish_id})</span>
                 </span>
                 <span className="shrink-0 text-right font-semibold text-[#111214]">
@@ -161,15 +173,19 @@ export default function TrustReceiptCard({
         {/* Totals */}
         <div className="mt-3 space-y-1 border-t border-dashed border-black/25 pt-2.5 text-xs tabular-nums">
           <div className="flex justify-between text-[#524f46]">
-            <span>SUBTOTAL</span>
+            <span>{trReceiptLabel("SUBTOTAL", language)}</span>
             <span>₹{receipt.subtotal}</span>
           </div>
           <div className="flex justify-between text-[#524f46]">
-            <span>DELIVERY</span>
-            <span>{receipt.delivery_fee === 0 ? "₹0 (FREE)" : `₹${receipt.delivery_fee}`}</span>
+            <span>{trReceiptLabel("DELIVERY", language)}</span>
+            <span>
+              {receipt.delivery_fee === 0
+                ? `₹0 (${trReceiptLabel("FREE", language)})`
+                : `₹${receipt.delivery_fee}`}
+            </span>
           </div>
           <div className="flex justify-between border-t border-dashed border-black/30 pt-2 text-sm font-bold text-[#111214]">
-            <span>TOTAL</span>
+            <span>{trReceiptLabel("TOTAL", language)}</span>
             <span>₹{receipt.total}</span>
           </div>
         </div>
@@ -178,7 +194,7 @@ export default function TrustReceiptCard({
         {receipt.trust_receipt?.checks?.length ? (
           <div className="mt-3 border-t border-dashed border-black/25 pt-2.5">
             <p className="mb-1.5 text-[10px] font-semibold tracking-wider text-[#6d695f]">
-              SAFETY CHECKS
+              {trReceiptLabel("CHECKS", language)}
             </p>
             <ul className="space-y-1 text-[10.5px] leading-snug">
               {receipt.trust_receipt.checks.map((check) => (
@@ -189,7 +205,8 @@ export default function TrustReceiptCard({
                     <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0 text-amber-700" />
                   )}
                   <span className="min-w-0 break-words text-[#2d2b26]">
-                    <span className="font-semibold">{check.name}:</span> {check.detail}
+                    <span className="font-semibold">{trCheckName(check.name, language)}:</span>{" "}
+                    {tr(check.detail)}
                   </span>
                 </li>
               ))}

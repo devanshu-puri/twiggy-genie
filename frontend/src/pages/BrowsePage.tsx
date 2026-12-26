@@ -14,6 +14,7 @@ import {
   X,
 } from "lucide-react";
 import AppHeader from "../components/AppHeader";
+import { useTranslatedTexts } from "../hooks/useTranslatedTexts";
 import {
   AuthExpiredError,
   fetchCart,
@@ -26,6 +27,9 @@ import {
   type Cart,
   type StoredAuth,
 } from "../lib/api";
+import { translateDietLabel } from "../lib/i18n";
+import { PAGE_STRINGS, trAllergen, trCity, trCuisine } from "../lib/i18nEnums";
+import { useLanguage } from "../lib/LanguageContext";
 
 interface Props {
   auth: StoredAuth | null;
@@ -89,6 +93,13 @@ export default function BrowsePage({ auth, onGuestLogin, onSignOut, onNavigate }
 
   const [menuDetail, setMenuDetail] = useState<BrowseRestaurantDetail | null>(null);
   const [menuLoading, setMenuLoading] = useState(false);
+  const { language, t } = useLanguage();
+  const ps = PAGE_STRINGS[language];
+  const dynamicBrowseTexts = [
+    ...restaurants.flatMap((r) => [r.name, ...r.matching_dishes.slice(0, 3).map((d) => d.name)]),
+    ...(menuDetail ? [menuDetail.name, ...menuDetail.dishes.map((d) => d.name)] : []),
+  ];
+  const { tr } = useTranslatedTexts(dynamicBrowseTexts, language, auth?.token);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -204,21 +215,21 @@ export default function BrowsePage({ auth, onGuestLogin, onSignOut, onNavigate }
           <div className="space-y-1">
             <h1 className="flex items-center gap-2.5 text-2xl font-bold tracking-tight text-white sm:text-3xl">
               <Store className="h-6 w-6 text-[#FC8019]" />
-              Browse safe menus
+              {ps.browseTitle}
             </h1>
-            <p className="text-sm text-[var(--text-muted)]">
-              Every kitchen and dish is filtered live through the same <code>policy.py</code> gate
-              used by <code>/mcp</code>.
-            </p>
+            <p className="text-sm text-[var(--text-muted)]">{ps.browseSubtitle}</p>
           </div>
 
           {auth ? (
             <div className="inline-flex items-center gap-2 rounded-full border border-emerald-400/25 bg-emerald-500/10 px-3 py-1.5 text-xs text-emerald-200">
               <ShieldCheck className="h-3.5 w-3.5" />
               <span>
-                {auth.user.profile.city} · <strong className="capitalize">{auth.user.profile.diet}</strong>
+                {trCity(auth.user.profile.city, language)} ·{" "}
+                <strong>{translateDietLabel(auth.user.profile.diet, t)}</strong>
                 {auth.user.profile.allergens.length > 0
-                  ? ` · no ${auth.user.profile.allergens.join(", ")}`
+                  ? ` · ${ps.noPrefix} ${auth.user.profile.allergens
+                      .map((a) => trAllergen(a, language))
+                      .join(", ")}`
                   : ""}
               </span>
             </div>
@@ -262,7 +273,7 @@ export default function BrowsePage({ auth, onGuestLogin, onSignOut, onNavigate }
                     type="text"
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
-                    placeholder="Search dishes or restaurants (e.g., dosa, paneer, biryani)..."
+                    placeholder={ps.searchPlaceholder}
                     className="w-full bg-transparent text-sm text-white placeholder:text-white/35 outline-none"
                   />
                 </div>
@@ -322,7 +333,7 @@ export default function BrowsePage({ auth, onGuestLogin, onSignOut, onNavigate }
                           : "border-white/10 bg-white/[0.04] text-[var(--text-muted)] hover:border-white/25 hover:text-white"
                       }`}
                     >
-                      {c}
+                      {trCuisine(c, language)}
                     </button>
                   );
                 })}
@@ -360,8 +371,10 @@ export default function BrowsePage({ auth, onGuestLogin, onSignOut, onNavigate }
                     <div>
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
-                          <h2 className="truncate text-sm font-bold text-white">{rest.name}</h2>
-                          <p className="mt-0.5 text-xs text-[var(--text-muted)]">{rest.cuisine}</p>
+                          <h2 className="truncate text-sm font-bold text-white">{tr(rest.name)}</h2>
+                          <p className="mt-0.5 text-xs text-[var(--text-muted)]">
+                            {trCuisine(rest.cuisine, language)}
+                          </p>
                         </div>
                         <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#FC8019]/15 px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums text-[#FFD1B3]">
                           <Star className="h-3 w-3 fill-[#FC8019] text-[#FC8019]" />
@@ -372,7 +385,7 @@ export default function BrowsePage({ auth, onGuestLogin, onSignOut, onNavigate }
                       <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-[var(--text-muted)]">
                         <span className="inline-flex items-center gap-1">
                           <MapPin className="h-3 w-3" />
-                          {rest.distance_km.toFixed(1)} km
+                          {rest.distance_km.toFixed(1)} {ps.kmUnit}
                         </span>
                         {rest.min_eta_minutes ? (
                           <span className="inline-flex items-center gap-1 font-mono tabular-nums">
@@ -396,7 +409,7 @@ export default function BrowsePage({ auth, onGuestLogin, onSignOut, onNavigate }
                                 <span
                                   className={`h-1.5 w-1.5 shrink-0 rounded-full ${vegDotColor(dish.veg_type)}`}
                                 />
-                                <span className="truncate">{dish.name}</span>
+                                <span className="truncate">{tr(dish.name)}</span>
                               </p>
                               <p className="mt-0.5 flex items-center gap-1.5 font-mono text-[10.5px] tabular-nums text-[var(--text-muted)]">
                                 <span className="font-semibold text-[#FC8019]">₹{dish.price}</span>
@@ -407,7 +420,7 @@ export default function BrowsePage({ auth, onGuestLogin, onSignOut, onNavigate }
                                 </span>
                                 {dish.jain_friendly ? (
                                   <span className="rounded bg-lime-500/15 px-1 text-[9.5px] text-lime-300">
-                                    Jain
+                                    {t.jain}
                                   </span>
                                 ) : null}
                               </p>
@@ -419,7 +432,7 @@ export default function BrowsePage({ auth, onGuestLogin, onSignOut, onNavigate }
                               className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg bg-[#FC8019]/18 px-2 py-1 text-[11px] font-semibold text-[#FFD1B3] ring-1 ring-[#FC8019]/40 transition hover:bg-[#FC8019] hover:text-white disabled:opacity-50"
                             >
                               <Plus className="h-3 w-3" />
-                              Add
+                              {t.addToCart}
                             </button>
                           </li>
                         ))}
@@ -431,7 +444,7 @@ export default function BrowsePage({ auth, onGuestLogin, onSignOut, onNavigate }
                       onClick={() => void openMenu(rest.restaurant_id)}
                       className="mt-3 w-full cursor-pointer rounded-xl border border-white/[0.08] bg-white/[0.04] py-2 text-xs font-medium text-white/80 transition hover:border-[#FC8019]/40 hover:bg-white/[0.08] hover:text-white"
                     >
-                      View full safe menu
+                      {ps.viewMenu}
                     </button>
                   </article>
                 ))}
@@ -455,11 +468,11 @@ export default function BrowsePage({ auth, onGuestLogin, onSignOut, onNavigate }
                 {itemCount} {itemCount === 1 ? "item" : "items"} · ₹{cart?.total ?? 0}
               </span>
               <span className="hidden text-[var(--text-muted)] sm:inline">
-                ({cart?.restaurant_name})
+                ({tr(cart?.restaurant_name ?? "")})
               </span>
             </span>
             <span className="inline-flex items-center gap-1 text-[#FFB088]">
-              Review Trust Receipt
+              {t.previewTrustReceipt}
               <ArrowRight className="h-3.5 w-3.5" />
             </span>
           </button>

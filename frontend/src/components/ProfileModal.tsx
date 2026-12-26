@@ -1,6 +1,9 @@
 import { useState, type FormEvent } from "react";
 import { X } from "lucide-react";
 import { ALLERGENS, CITIES, DIETS, type DietType, type User } from "../lib/api";
+import { translateDietLabel } from "../lib/i18n";
+import { PAGE_STRINGS, trAllergen, trCity } from "../lib/i18nEnums";
+import { useLanguage } from "../lib/LanguageContext";
 
 interface Props {
   user: User;
@@ -22,6 +25,8 @@ export default function ProfileModal({ user, onClose, onSave }: Props) {
   const [budget, setBudget] = useState<string>(String(user.profile.default_budget));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { language, t } = useLanguage();
+  const ps = PAGE_STRINGS[language];
 
   const toggleAllergen = (item: string) => {
     setAllergens((prev) =>
@@ -57,7 +62,7 @@ export default function ProfileModal({ user, onClose, onSave }: Props) {
       >
         <div className="flex items-center justify-between border-b border-white/10 pb-3">
           <h2 className="text-base font-semibold text-[var(--text-primary)]">
-            Safety profile & address
+            {ps.profileTitle}
           </h2>
           <button
             type="button"
@@ -69,7 +74,7 @@ export default function ProfileModal({ user, onClose, onSave }: Props) {
         </div>
 
         <div>
-          <label className="mb-1.5 block text-xs font-medium text-[var(--text-muted)]">Diet</label>
+          <label className="mb-1.5 block text-xs font-medium text-[var(--text-muted)]">{t.diet}</label>
           <div className="grid grid-cols-4 gap-2">
             {DIETS.map((d) => (
               <button
@@ -82,7 +87,7 @@ export default function ProfileModal({ user, onClose, onSave }: Props) {
                     : "border-white/10 bg-white/5 text-[var(--text-muted)] hover:bg-white/10"
                 }`}
               >
-                {d}
+                {translateDietLabel(d, t)}
               </button>
             ))}
           </div>
@@ -90,7 +95,7 @@ export default function ProfileModal({ user, onClose, onSave }: Props) {
 
         <div>
           <label className="mb-1.5 block text-xs font-medium text-[var(--text-muted)]">
-            Allergens to block
+            {ps.allergensToBlock}
           </label>
           <div className="flex flex-wrap gap-1.5">
             {ALLERGENS.map((item) => {
@@ -106,7 +111,7 @@ export default function ProfileModal({ user, onClose, onSave }: Props) {
                       : "border-white/10 bg-white/5 text-[var(--text-muted)] hover:bg-white/10"
                   }`}
                 >
-                  {item.replace("_", " ")}
+                  {trAllergen(item, language)}
                 </button>
               );
             })}
@@ -115,7 +120,7 @@ export default function ProfileModal({ user, onClose, onSave }: Props) {
 
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <label className="mb-1 block text-xs font-medium text-[var(--text-muted)]">City</label>
+            <label className="mb-1 block text-xs font-medium text-[var(--text-muted)]">{ps.cityLabel}</label>
             <select
               value={city}
               onChange={(e) => setCity(e.target.value)}
@@ -123,14 +128,14 @@ export default function ProfileModal({ user, onClose, onSave }: Props) {
             >
               {CITIES.map((c) => (
                 <option key={c} value={c}>
-                  {c}
+                  {trCity(c, language)}
                 </option>
               ))}
             </select>
           </div>
           <div>
             <label className="mb-1 block text-xs font-medium text-[var(--text-muted)]">
-              Default budget (₹)
+              {ps.defaultBudget}
             </label>
             <input
               type="number"
@@ -144,7 +149,7 @@ export default function ProfileModal({ user, onClose, onSave }: Props) {
 
         <div>
           <label className="mb-1 block text-xs font-medium text-[var(--text-muted)]">
-            Server-locked delivery address
+            {ps.lockedAddress}
           </label>
           <input
             type="text"

@@ -24,7 +24,8 @@ import {
   type DietType,
   type UserProfile,
 } from "../lib/api";
-import { shortMealLabel, translateDietLabel } from "../lib/i18n";
+import { translateDietLabel } from "../lib/i18n";
+import { trCity, trMealSlot } from "../lib/i18nEnums";
 import { useLanguage } from "../lib/LanguageContext";
 
 export type AppRouteKey = "genie" | "browse" | "connect" | "break-it" | "group" | "evals";
@@ -78,7 +79,7 @@ export default function AppHeader({
   const [prefsOpen, setPrefsOpen] = useState(false);
   const [updatingPref, setUpdatingPref] = useState(false);
   const popoverRef = useRef<HTMLDivElement>(null);
-  const { t } = useLanguage();
+  const { language, t } = useLanguage();
 
   const navLabels: Record<AppRouteKey, string> = {
     genie: t.navGenie,
@@ -118,7 +119,7 @@ export default function AppHeader({
       ? `${contextInfo.weather.temperature_c.toFixed(0)}°C`
       : null;
   const compactMeal = contextInfo
-    ? shortMealLabel(contextInfo.meal.slot, contextInfo.meal.label)
+    ? trMealSlot(contextInfo.meal.slot, language, contextInfo.meal.label)
     : null;
   const timingTitle = contextInfo
     ? `${contextInfo.city} · ${contextInfo.meal.label} (${contextInfo.meal.ist_time})`
@@ -155,7 +156,7 @@ export default function AppHeader({
               aria-label="Change location and diet"
             >
               <MapPin className="h-3 w-3 text-[#FC8019]" />
-              <span>{profile.city}</span>
+              <span>{trCity(profile.city, language)}</span>
               <span className="text-white/25">·</span>
               <span className={`h-1.5 w-1.5 rounded-full ${DIET_DOT[profile.diet]}`} />
               <span>{translateDietLabel(profile.diet, t)}</span>
@@ -190,7 +191,7 @@ export default function AppHeader({
                             : "border-white/[0.08] bg-white/[0.03] text-white/70 hover:bg-white/[0.08] hover:text-white"
                         }`}
                       >
-                        {city}
+                        {trCity(city, language)}
                       </button>
                     );
                   })}
