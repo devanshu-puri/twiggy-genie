@@ -1,10 +1,17 @@
 /** Zero-API-key Browser Web Speech API helpers (speech-in & speech-out for English/Hinglish). */
 
-interface BrowserSpeechRecognitionLike {
+export interface BrowserSpeechRecognitionResultLike {
+  readonly isFinal?: boolean;
+  readonly length: number;
+  [index: number]: { transcript: string };
+}
+
+export interface BrowserSpeechRecognitionLike {
   lang: string;
+  continuous: boolean;
   interimResults: boolean;
   maxAlternatives: number;
-  onresult: ((ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+  onresult: ((ev: { results: ArrayLike<BrowserSpeechRecognitionResultLike> }) => void) | null;
   onerror: ((ev: { error?: string }) => void) | null;
   onend: (() => void) | null;
   start: () => void;
@@ -65,6 +72,16 @@ export function sanitizeTextForSpeech(raw: string): string {
     .trim();
 }
 
+const ROBOTIC_LOCAL_RE = /\b(?:david|zira|mark|heera|ravi)\b/i;
+
+function isCloudOrNaturalVoice(voice: SpeechSynthesisVoice): boolean {
+  return /(natural|neural|online|google)/i.test(voice.name) || voice.localService === false;
+}
+
+function isRoboticLocalVoice(voice: SpeechSynthesisVoice): boolean {
+  return voice.localService !== false && ROBOTIC_LOCAL_RE.test(voice.name);
+}
+
 export function pickBestVoice(
   voices: SpeechSynthesisVoice[],
   targetLang: string,
@@ -74,10 +91,22 @@ export function pickBestVoice(
 
   if (lowerTarget.startsWith("hi")) {
     const hiVoices = voices.filter((v) => v.lang.toLowerCase().startsWith("hi"));
-    const preferredHi = hiVoices.find((v) =>
-      /(google|swara|madhur|hemant|kalpana|natural)/i.test(v.name),
-    );
-    return preferredHi ?? hiVoices[0] ?? null;
+    const hiExact = hiVoices.filter((v) => v.lang.toLowerCase() === "hi-in");
+    const hiPool = hiExact.length > 0 ? hiExact : hiVoices;
+
+    // 1. Named natural / cloud Hindi voices first.
+    const topHi =
+      hiPool.find((v) => /(swara|madhur)\s+online\s*\(natural\)/i.test(v.name)) ??
+      hiPool.find((v) => /google\s*हिन्दी|google\s*hindi/i.test(v.name));
+    if (topHi) return topHi;
+
+    // 2. Any hi-IN voice that is Natural, Google, or cloud-hosted.
+    const naturalHi = hiPool.find(isCloudOrNaturalVoice) ?? hiVoices.find(isCloudOrNaturalVoice);
+    if (naturalHi) return naturalHi;
+
+    // 3. Any remaining hi-IN / hi voice (local SAPI voices last).
+    const nonRoboticHi = hiPool.find((v) => !isRoboticLocalVoice(v));
+    return nonRoboticHi ?? hiPool[0] ?? hiVoices[0] ?? null;
   }
 
   if (
@@ -86,29 +115,57 @@ export function pickBestVoice(
     lowerTarget.startsWith("ta")
   ) {
     const prefix = lowerTarget.slice(0, 2);
+    const matches = voices.filter((v) => v.lang.toLowerCase().startsWith(prefix));
     return (
-      voices.find((v) => v.lang.toLowerCase() === lowerTarget) ??
-      voices.find((v) => v.lang.toLowerCase().startsWith(prefix)) ??
+      matches.find((v) => v.lang.toLowerCase() === lowerTarget && isCloudOrNaturalVoice(v)) ??
+      matches.find(isCloudOrNaturalVoice) ??
+      matches.find((v) => v.lang.toLowerCase() === lowerTarget) ??
+      matches[0] ??
       null
     );
   }
 
-  // Default: Indian English first, then UK/generic natural English.
-  const enInVoices = voices.filter((v) => v.lang.toLowerCase() === "en-in");
-  const preferredEnIn = enInVoices.find((v) =>
-    /(neerja|heera|prabhat|rishi|google|natural)/i.test(v.name),
-  );
-  if (preferredEnIn) return preferredEnIn;
-  if (enInVoices[0]) return enInVoices[0];
+  // English / en-IN: prioritize Natural / Neural / Google cloud voices over local Windows SAPI.
+  const preferredEnLocales = new Set(["en-in", "en-gb", "en-us"]);
+  const enPool = voices.filter((v) => preferredEnLocales.has(v.lang.toLowerCase()));
+  const allEn = voices.filter((v) => v.lang.toLowerCase().startsWith("en"));
 
-  const enGb = voices.find(
-    (v) =>
-      v.lang.toLowerCase() === "en-gb" && /(google|libby|sonia|natural)/i.test(v.name),
-  );
-  if (enGb) return enGb;
+  // 1. Named high-quality cloud voices.
+  const topNamedMatchers = [
+    /neerja\s+online\s*\(natural\)/i,
+    /prabhat\s+online\s*\(natural\)/i,
+    /aria\s+online\s*\(natural\)/i,
+    /google\s+uk\s+english\s+female/i,
+    /google\s+us\s+english/i,
+  ];
+  for (const matcher of topNamedMatchers) {
+    const hit = enPool.find((v) => matcher.test(v.name)) ?? allEn.find((v) => matcher.test(v.name));
+    if (hit) return hit;
+  }
 
-  const anyEn = voices.find((v) => v.lang.toLowerCase().startsWith("en"));
-  return anyEn ?? voices[0];
+  // 2. Any en-IN / en-GB / en-US voice with Natural, Google, or localService === false.
+  const localeRank = (lang: string) => {
+    const l = lang.toLowerCase();
+    if (l === "en-in") return 0;
+    if (l === "en-gb") return 1;
+    if (l === "en-us") return 2;
+    return 3;
+  };
+  const naturalPool = enPool
+    .filter(isCloudOrNaturalVoice)
+    .sort((a, b) => localeRank(a.lang) - localeRank(b.lang));
+  if (naturalPool[0]) return naturalPool[0];
+
+  const anyNaturalEn = allEn.find(isCloudOrNaturalVoice);
+  if (anyNaturalEn) return anyNaturalEn;
+
+  // 3. Non-robotic local English voices, then last-resort local SAPI (David/Zira/Mark/Heera/Ravi).
+  const nonRoboticEn = [...enPool, ...allEn]
+    .filter((v) => !isRoboticLocalVoice(v))
+    .sort((a, b) => localeRank(a.lang) - localeRank(b.lang));
+  if (nonRoboticEn[0]) return nonRoboticEn[0];
+
+  return enPool[0] ?? allEn[0] ?? voices[0];
 }
 
 export function describeSpeechError(code: string): string {

@@ -21,6 +21,7 @@ import {
   type TrustReceiptPayload,
 } from "../lib/api";
 import {
+  type BrowserSpeechRecognitionLike,
   describeSpeechError,
   getSpeechRecognitionCtor,
   isSpeechRecognitionSupported,
@@ -43,17 +44,6 @@ export interface ChatBubble {
   trustReceipt?: TrustReceiptPayload | null;
   searchResults?: SearchResultCard[];
   quickReplies?: string[];
-}
-
-interface BrowserSpeechRecognition {
-  lang: string;
-  interimResults: boolean;
-  maxAlternatives: number;
-  onresult: ((ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
-  onerror: ((ev: { error?: string }) => void) | null;
-  onend: (() => void) | null;
-  start: () => void;
-  stop: () => void;
 }
 
 /** Safe inline Markdown renderer (**bold**, `code`) without dangerouslySetInnerHTML. */
@@ -357,7 +347,8 @@ export default function ChatPanel({
   };
   const [speakingId, setSpeakingId] = useState<string | null>(null);
   const [voiceHint, setVoiceHint] = useState<string | null>(null);
-  const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
+  const recognitionRef = useRef<BrowserSpeechRecognitionLike | null>(null);
+  const baseInputRef = useRef<string>("");
   const endRef = useRef<HTMLDivElement>(null);
   const speechSupported = isSpeechRecognitionSupported();
   const ttsSupported = isSpeechSynthesisSupported();
@@ -385,14 +376,35 @@ export default function ChatPanel({
       return;
     }
     setVoiceHint(null);
+    baseInputRef.current = draft.trim();
     const rec = new Ctor();
-    rec.lang = langOpt.speechLang || "en-IN";
-    rec.interimResults = false;
+    rec.lang = language === "hi" ? "hi-IN" : "en-IN";
+    rec.continuous = false;
+    rec.interimResults = true;
     rec.maxAlternatives = 1;
     rec.onresult = (event) => {
-      const transcript = event.results?.[0]?.[0]?.transcript ?? "";
-      if (transcript) {
-        setDraft((prev) => (prev ? `${prev} ${transcript}` : transcript));
+      let finalTranscript = "";
+      let interimTranscript = "";
+      for (let i = 0; i < event.results.length; i += 1) {
+        const result = event.results[i];
+        const text = result?.[0]?.transcript ?? "";
+        if (!text) continue;
+        if (result.isFinal) {
+          finalTranscript += `${text} `;
+        } else {
+          interimTranscript += `${text} `;
+        }
+      }
+      const nextDraft = [
+        baseInputRef.current,
+        finalTranscript.trim(),
+        interimTranscript.trim(),
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .trim();
+      setDraft(nextDraft);
+      if (nextDraft) {
         setVoiceHint(null);
       }
     };
