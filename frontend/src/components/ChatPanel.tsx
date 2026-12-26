@@ -14,14 +14,17 @@ import {
   X,
 } from "lucide-react";
 import { getLanguageOption, type LanguageCode } from "../lib/i18n";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useTranslatedTexts } from "../hooks/useTranslatedTexts";
 import {
   type ChatSessionSummary,
+  type Order,
   type SearchResultCard,
   type SelectedContext,
   type ToolTraceEntry,
   type TrustReceiptPayload,
 } from "../lib/api";
+import { trOrderStatus } from "../lib/i18nEnums";
 import { useLanguage } from "../lib/LanguageContext";
 import {
   type BrowserSpeechRecognitionLike,
@@ -36,6 +39,7 @@ import AgentStatusPill, { type AgentPillState } from "./AgentStatusPill";
 import LanguageWheelPicker from "./LanguageWheelPicker";
 import LiquidGlassButton from "./LiquidGlassButton";
 import LoadingSkeleton from "./LoadingSkeleton";
+import OrderStageDotMatrix from "./OrderStageDotMatrix";
 import RestaurantCarousel from "./RestaurantCarousel";
 import TrustReceiptCard from "./TrustReceiptCard";
 
@@ -47,6 +51,7 @@ export interface ChatBubble {
   trustReceipt?: TrustReceiptPayload | null;
   searchResults?: SearchResultCard[];
   quickReplies?: string[];
+  orderId?: string;
   isError?: boolean;
   retryText?: string;
 }
@@ -145,6 +150,8 @@ interface Props {
   onRetry?: (retryText: string) => void;
   onConfirm: (confirmationId: string) => void;
   onCancelPreview: () => void;
+  activeOrder?: Order | null;
+  onFocusOrderTracker?: () => void;
   contextChips?: string[];
   suggestionRow1?: string[];
   suggestionRow2?: string[];
@@ -333,12 +340,27 @@ export default function ChatPanel({
   onRetry,
   onConfirm,
   onCancelPreview,
+  activeOrder = null,
+  onFocusOrderTracker,
   suggestionRow1,
   suggestionRow2,
   mobileMiniCartBar,
 }: Props) {
   const firstName = (userName ?? "there").trim().split(/\s+/)[0] || "there";
+  const reducedMotion = Boolean(useReducedMotion());
   const { t } = useLanguage();
+  // Match only the LATEST order confirmation bubble for the active order so older orders never stack pills.
+  const latestOrderBubbleId = useMemo(() => {
+    if (!activeOrder?.order_id) return null;
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      const m = messages[i];
+      if (m.role !== "assistant") continue;
+      if (m.orderId === activeOrder.order_id || m.content.includes(activeOrder.order_id)) {
+        return m.id;
+      }
+    }
+    return null;
+  }, [messages, activeOrder?.order_id]);
   const langOpt = getLanguageOption(language);
   const activeRow1 =
     language !== "en"
@@ -877,6 +899,58 @@ export default function ChatPanel({
                       onConfirm={onConfirm}
                       onCancel={onCancelPreview}
                     />
+                  </div>
+                ) : null}
+
+                {/* Single in-place centered live order pill updating strictly via SSE */}
+                {activeOrder && latestOrderBubbleId === msg.id ? (
+                  <div className="mt-3 flex w-full justify-center">
+                    <button
+                      type="button"
+                      onClick={() => onFocusOrderTracker?.()}
+                      className={`inline-flex cursor-pointer items-center gap-2.5 rounded-full border px-4 py-1.5 backdrop-blur-xl transition-colors duration-300 ${
+                        activeOrder.status === "DELIVERED"
+                          ? "border-emerald-400/45 bg-emerald-500/12 shadow-[0_0_20px_-6px_rgba(34,197,94,0.45)] hover:border-emerald-400/70"
+                          : activeOrder.status === "CANCELLED"
+                            ? "border-red-400/35 bg-red-500/10"
+                            : "border-[#FF6B00]/45 bg-[#08090C]/90 shadow-[0_0_22px_-6px_rgba(255,107,0,0.45)] hover:border-[#FF6B00]/75"
+                      }`}
+                      aria-label={`${t.liveOrderTracker}: ${trOrderStatus(activeOrder.status, language)}`}
+                    >
+                      <OrderStageDotMatrix
+                        status={activeOrder.status}
+                        state={
+                          activeOrder.status === "DELIVERED"
+                            ? "completed"
+                            : activeOrder.status === "CANCELLED"
+                              ? "upcoming"
+                              : "active"
+                        }
+                        size="md"
+                        orderId={activeOrder.order_id}
+                      />
+                      <AnimatePresence mode="wait">
+                        <motion.span
+                          key={activeOrder.status}
+                          initial={reducedMotion ? false : { opacity: 0, y: 4 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={reducedMotion ? undefined : { opacity: 0, y: -4 }}
+                          transition={{ duration: 0.22, ease: "easeOut" }}
+                          className={`text-xs font-semibold tracking-wide ${
+                            activeOrder.status === "DELIVERED"
+                              ? "text-emerald-200"
+                              : activeOrder.status === "CANCELLED"
+                                ? "text-red-200"
+                                : "text-white"
+                          }`}
+                        >
+                          {trOrderStatus(activeOrder.status, language)}
+                        </motion.span>
+                      </AnimatePresence>
+                      <span className="font-mono text-[10.5px] tabular-nums text-[var(--text-muted)]">
+                        • {activeOrder.order_id}
+                      </span>
+                    </button>
                   </div>
                 ) : null}
 

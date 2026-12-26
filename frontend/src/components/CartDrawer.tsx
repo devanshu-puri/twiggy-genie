@@ -10,11 +10,13 @@ import {
   Trash2,
   XCircle,
 } from "lucide-react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useTranslatedTexts } from "../hooks/useTranslatedTexts";
 import type { Cart, Order, UserProfile } from "../lib/api";
 import { translateDietLabel } from "../lib/i18n";
 import { PAGE_STRINGS, trAllergen, trCity, trOrderStatus } from "../lib/i18nEnums";
 import { useLanguage } from "../lib/LanguageContext";
+import OrderStageDotMatrix from "./OrderStageDotMatrix";
 
 interface Props {
   cart: Cart;
@@ -68,6 +70,7 @@ export default function CartDrawer({
   onReorderOrder,
 }: Props) {
   const [tab, setTab] = useState<"cart" | "orders">("cart");
+  const reducedMotion = Boolean(useReducedMotion());
   const { language, t } = useLanguage();
   const ps = PAGE_STRINGS[language];
   const dynamicTexts = [
@@ -256,40 +259,75 @@ export default function CartDrawer({
                   <h3 className="text-xs font-semibold tracking-tight text-white">
                     {t.liveOrderTracker}
                   </h3>
-                  <span
-                    className={`rounded-full border px-2.5 py-0.5 text-[10.5px] font-medium ${statusPillClasses(activeOrder.status)}`}
-                  >
-                    {trOrderStatus(activeOrder.status, language)}
-                  </span>
+                  <AnimatePresence mode="wait">
+                    <motion.span
+                      key={activeOrder.status}
+                      initial={reducedMotion ? false : { opacity: 0, y: -3 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={reducedMotion ? undefined : { opacity: 0, y: 3 }}
+                      transition={{ duration: 0.2 }}
+                      className={`rounded-full border px-2.5 py-0.5 text-[10.5px] font-medium ${statusPillClasses(activeOrder.status)}`}
+                    >
+                      {trOrderStatus(activeOrder.status, language)}
+                    </motion.span>
+                  </AnimatePresence>
                 </div>
 
                 <p className="font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
                   {activeOrder.order_id} · {tr(activeOrder.restaurant_name)} · ₹{activeOrder.total}
                 </p>
 
-                <ol className="mt-2.5 space-y-1.5">
-                  {activeOrder.timeline.map((step) => (
-                    <li key={step.status} className="flex items-center gap-2.5 text-[11px]">
-                      <span
-                        className={`h-2 w-2 rounded-full ${
-                          step.state === "completed"
-                            ? "bg-emerald-400"
-                            : step.state === "current"
-                              ? "bg-[#FC8019] ring-4 ring-[#FC8019]/20"
-                              : "bg-white/20"
-                        }`}
-                      />
-                      <span
-                        className={
-                          step.state === "upcoming"
-                            ? "text-[var(--text-muted)]"
-                            : "font-medium text-white"
-                        }
-                      >
-                        {trOrderStatus(step.status, language)}
-                      </span>
-                    </li>
-                  ))}
+                <ol className="mt-2.5 space-y-0">
+                  {activeOrder.timeline.map((step, idx) => {
+                    const visualState =
+                      step.state === "completed"
+                        ? "completed"
+                        : step.state === "current"
+                          ? "active"
+                          : "upcoming";
+                    const isLast = idx === activeOrder.timeline.length - 1;
+                    const connectorFilled = step.state === "completed";
+                    return (
+                      <li key={step.status} className="relative flex items-start gap-2.5 text-[11px]">
+                        <div className="flex shrink-0 flex-col items-center">
+                          <OrderStageDotMatrix
+                            status={step.status}
+                            state={visualState}
+                            size="sm"
+                            orderId={activeOrder.order_id}
+                          />
+                          {!isLast ? (
+                            <span
+                              className="relative my-0.5 block h-2.5 w-[2px] overflow-hidden rounded-full bg-white/12"
+                              aria-hidden="true"
+                            >
+                              <motion.span
+                                className="absolute inset-0 origin-top rounded-full bg-gradient-to-b from-emerald-400 to-[#FF6B00]"
+                                initial={false}
+                                animate={{ scaleY: connectorFilled ? 1 : 0 }}
+                                transition={
+                                  reducedMotion
+                                    ? { duration: 0 }
+                                    : { duration: 0.45, ease: [0.22, 1, 0.36, 1] }
+                                }
+                              />
+                            </span>
+                          ) : null}
+                        </div>
+                        <span
+                          className={`leading-4 ${
+                            step.state === "upcoming"
+                              ? "text-[var(--text-muted)]"
+                              : step.state === "current"
+                                ? "font-semibold text-white"
+                                : "font-medium text-emerald-200/90"
+                          }`}
+                        >
+                          {trOrderStatus(step.status, language)}
+                        </span>
+                      </li>
+                    );
+                  })}
                 </ol>
 
                 {activeOrder.can_cancel ? (

@@ -447,6 +447,11 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
               if (Array.isArray(data.search_results) && data.search_results.length > 0) {
                 setActiveResults(data.search_results as SearchResultCard[]);
               }
+            } else if (event === "order_placed" && typeof data.order_id === "string") {
+              const placedOrderId = data.order_id;
+              setMessages((prev) =>
+                prev.map((m) => (m.id === assistantId ? { ...m, orderId: placedOrderId } : m)),
+              );
             } else if (event === "error") {
               setMessages((prev) =>
                 prev.map((m) =>
@@ -587,6 +592,10 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
       );
       setPendingConfirmationId(resp.pending_confirmation_id);
       setPendingHighValueStep(resp.pending_high_value_step);
+      const placedId =
+        typeof resp.order_placed?.order_id === "string"
+          ? resp.order_placed.order_id
+          : undefined;
       setMessages((prev) => [
         ...prev,
         {
@@ -594,6 +603,7 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
           role: "assistant",
           content: resp.assistant_text,
           toolTrace: resp.tool_trace,
+          orderId: placedId,
         },
       ]);
       if (resp.tool_trace?.length) {
@@ -808,6 +818,8 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
             onRetry={(retryText) => void handleSend(retryText)}
             onConfirm={(cnfId) => void handleConfirmAction("confirm_order", cnfId)}
             onCancelPreview={() => void handleConfirmAction("cancel_preview")}
+            activeOrder={activeOrder}
+            onFocusOrderTracker={() => setMobileSheet("cart")}
             contextChips={bentoPrompts}
             suggestionRow1={catalogSuggestions.row1}
             suggestionRow2={catalogSuggestions.row2}
