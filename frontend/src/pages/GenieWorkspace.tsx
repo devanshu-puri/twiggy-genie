@@ -43,6 +43,7 @@ import AppHeader from "../components/AppHeader";
 import CartDrawer from "../components/CartDrawer";
 import ChatPanel, { type ChatBubble } from "../components/ChatPanel";
 import McpWiretapHud from "../components/McpWiretapHud";
+import OrderConfirmCelebration from "../components/OrderConfirmCelebration";
 import ProfileModal from "../components/ProfileModal";
 
 interface Props {
@@ -85,6 +86,7 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
   const [uiPhase, setUiPhase] = useState<UIPhase>("IDLE");
   const [suggestedQuantity, setSuggestedQuantity] = useState(1);
   const [placedConfirmationIds, setPlacedConfirmationIds] = useState<string[]>([]);
+  const [celebrationOrderId, setCelebrationOrderId] = useState<string | null>(null);
   const [conflictDish, setConflictDish] = useState<{
     dish_id: string;
     dish_name: string;
@@ -474,6 +476,7 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
               }
               setUiPhase("ORDER_ACTIVE");
               setSuggestedQuantity(1);
+              setCelebrationOrderId(placedOrderId);
               setMessages((prev) =>
                 prev.map((m) => (m.id === assistantId ? { ...m, orderId: placedOrderId } : m)),
               );
@@ -673,6 +676,7 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
         }
         setUiPhase("ORDER_ACTIVE");
         setSuggestedQuantity(1);
+        setCelebrationOrderId(placedId);
       } else if (action === "cancel_preview") {
         setUiPhase(cart.items.length > 0 ? "CART_READY" : "IDLE");
       }
@@ -832,6 +836,7 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
 
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-transparent">
+      <OrderConfirmCelebration orderId={celebrationOrderId} />
       <AppHeader
         activeRoute="genie"
         onNavigate={onNavigate}
