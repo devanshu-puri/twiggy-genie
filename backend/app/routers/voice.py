@@ -7,7 +7,7 @@ from typing import Any
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, status
-from fastapi.responses import Response
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 
 from app.config import get_settings
@@ -53,16 +53,13 @@ async def text_to_speech(
     payload: TtsRequest,
     _current_user: User = Depends(get_current_user),
 ) -> Response:
-    """Synthesize natural English/Hinglish speech via ElevenLabs; UI falls back on 503."""
+    """Return clean 200 browser fallback when ElevenLabs is unset; optional ElevenLabs proxy otherwise."""
     settings = get_settings()
     api_key = settings.elevenlabs_api_key.strip()
     if not api_key:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail={
-                "code": "ERR_TTS_UNCONFIGURED",
-                "message": "ELEVENLABS_API_KEY is not configured; using browser speech fallback.",
-            },
+        return JSONResponse(
+            status_code=status.HTTP_200_OK,
+            content={"provider": "browser_web_speech", "fallback": True},
         )
 
     cleaned_text = _clean_text_for_tts(payload.text)
@@ -106,19 +103,17 @@ async def text_to_speech(
                         break
                 if last_status in (401, 403, 429):
                     break
-    except httpx.HTTPError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail={
-                "code": "ERR_TTS_UNAVAILABLE",
-                "message": f"Voice synthesis unavailable ({type(exc).__name__}).",
-            },
-        ) from exc
+    except httpx.HTTPError:
+        return JSONResponse(
+            status_code=status.HTTP_200_OK,
+            content={"provider": "browser_web_speech", "fallback": True},
+        )
 
-    raise HTTPException(
-        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-        detail={
-            "code": "ERR_TTS_UPSTREAM",
-            "message": f"ElevenLabs HTTP {last_status} ({last_reason}); falling back.",
+    return JSONResponse(
+        status_code=status.HTTP_200_OK,
+        content={
+            "provider": "browser_web_speech",
+            "fallback": True,
+            "reason": f"ElevenLabs HTTP {last_status} ({last_reason})",
         },
     )

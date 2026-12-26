@@ -14,13 +14,19 @@ import {
 } from "lucide-react";
 import { getLanguageOption, type LanguageCode } from "../lib/i18n";
 import {
-  synthesizeSpeech,
   type ChatSessionSummary,
   type SearchResultCard,
   type SelectedContext,
   type ToolTraceEntry,
   type TrustReceiptPayload,
 } from "../lib/api";
+import {
+  getSpeechRecognitionCtor,
+  isSpeechRecognitionSupported,
+  isSpeechSynthesisSupported,
+  speakText,
+  stopSpeech,
+} from "../lib/voice";
 import AgentStatusPill, { type AgentPillState } from "./AgentStatusPill";
 import LanguageWheelPicker from "./LanguageWheelPicker";
 import LiquidGlassButton from "./LiquidGlassButton";
@@ -47,16 +53,6 @@ interface BrowserSpeechRecognition {
   onend: (() => void) | null;
   start: () => void;
   stop: () => void;
-}
-
-type SpeechCtor = new () => BrowserSpeechRecognition;
-
-function getSpeechRecognitionCtor(): SpeechCtor | null {
-  const win = window as unknown as {
-    SpeechRecognition?: SpeechCtor;
-    webkitSpeechRecognition?: SpeechCtor;
-  };
-  return win.SpeechRecognition ?? win.webkitSpeechRecognition ?? null;
 }
 
 /** Safe inline Markdown renderer (**bold**, `code`) without dangerouslySetInnerHTML. */
@@ -124,16 +120,6 @@ function FormattedMessage({ content }: { content: string }) {
   flushList(lines.length);
 
   return <div className="space-y-0.5">{blocks}</div>;
-}
-
-function stripForSpeech(text: string): string {
-  return text
-    .replace(/\*\*/g, "")
-    .replace(/`/g, "")
-    .replace(/^[-*]\s+/gm, "")
-    .replace(/INR\s+/gi, "rupees ")
-    .replace(/₹/g, "rupees ")
-    .trim();
 }
 
 interface Props {
@@ -288,7 +274,6 @@ function formatRelativeTime(iso: string): string {
 }
 
 export default function ChatPanel({
-  authToken,
   userName,
   userCity = "Bengaluru",
   language = "en",
@@ -371,32 +356,19 @@ export default function ChatPanel({
   };
   const [speakingId, setSpeakingId] = useState<string | null>(null);
   const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-  const audioUrlRef = useRef<string | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
-  const speechSupported = typeof window !== "undefined" && getSpeechRecognitionCtor() !== null;
-  const ttsSupported = typeof window !== "undefined" && "speechSynthesis" in window;
+  const speechSupported = isSpeechRecognitionSupported();
+  const ttsSupported = isSpeechSynthesisSupported();
 
   const stopAllSpeech = () => {
-    if (audioRef.current) {
-      audioRef.current.pause();
-      audioRef.current = null;
-    }
-    if (audioUrlRef.current) {
-      URL.revokeObjectURL(audioUrlRef.current);
-      audioUrlRef.current = null;
-    }
-    if (ttsSupported) {
-      window.speechSynthesis.cancel();
-    }
+    stopSpeech();
     setSpeakingId(null);
   };
 
   useEffect(() => {
     return () => {
-      stopAllSpeech();
+      stopSpeech();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const toggleVoice = () => {
@@ -408,7 +380,7 @@ export default function ChatPanel({
     const Ctor = getSpeechRecognitionCtor();
     if (!Ctor) return;
     const rec = new Ctor();
-    rec.lang = langOpt.speechLang;
+    rec.lang = langOpt.speechLang || "en-IN";
     rec.interimResults = false;
     rec.maxAlternatives = 1;
     rec.onresult = (event) => {
@@ -422,44 +394,22 @@ export default function ChatPanel({
     rec.start();
   };
 
-  const toggleSpeak = async (messageId: string, text: string) => {
+  const toggleSpeak = (messageId: string, text: string) => {
     if (!text) return;
     if (speakingId === messageId) {
       stopAllSpeech();
       return;
     }
-    stopAllSpeech();
-    setSpeakingId(messageId);
-
-    // Try ElevenLabs server-side proxy first; fall back seamlessly to browser Web Speech TTS.
-    if (authToken) {
-      const blob = await synthesizeSpeech(authToken, text);
-      if (blob) {
-        const url = URL.createObjectURL(blob);
-        audioUrlRef.current = url;
-        const audio = new Audio(url);
-        audioRef.current = audio;
-        audio.onended = () => stopAllSpeech();
-        audio.onerror = () => stopAllSpeech();
-        try {
-          await audio.play();
-          return;
-        } catch {
-          stopAllSpeech();
-        }
-      }
-    }
-
     if (!ttsSupported) {
       setSpeakingId(null);
       return;
     }
-    const utterance = new SpeechSynthesisUtterance(stripForSpeech(text));
-    utterance.lang = langOpt.speechLang;
-    utterance.onend = () => setSpeakingId((prev) => (prev === messageId ? null : prev));
-    utterance.onerror = () => setSpeakingId((prev) => (prev === messageId ? null : prev));
-    setSpeakingId(messageId);
-    window.speechSynthesis.speak(utterance);
+    const started = speakText(text, {
+      preferredLang: langOpt.speechLang || "en-IN",
+      onEnd: () => setSpeakingId((prev) => (prev === messageId ? null : prev)),
+      onError: () => setSpeakingId((prev) => (prev === messageId ? null : prev)),
+    });
+    setSpeakingId(started ? messageId : null);
   };
 
   const handleSubmit = (e: FormEvent) => {
@@ -725,11 +675,11 @@ export default function ChatPanel({
                     <LoadingSkeleton stageLabel={loadingStage} agentState={agentState} />
                   ) : null}
 
-                  {msg.role === "assistant" && msg.content && (ttsSupported || authToken) ? (
+                  {msg.role === "assistant" && msg.content && ttsSupported ? (
                     <div className="mt-2 flex justify-end border-t border-white/8 pt-1.5">
                       <button
                         type="button"
-                        onClick={() => void toggleSpeak(msg.id, msg.content)}
+                        onClick={() => toggleSpeak(msg.id, msg.content)}
                         className={`inline-flex cursor-pointer items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium transition ${
                           isSpeaking
                             ? "border-red-400/50 bg-red-500/20 text-red-200 hover:bg-red-500/30"

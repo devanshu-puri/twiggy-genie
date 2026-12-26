@@ -141,6 +141,7 @@ Twiggy Genie's design directly addresses common production pitfalls documented p
 - **Transparent exact totals** → `DELIVERY_FEE = 0` so subtotal strictly matches `total`.
 - **Safe cancellation & sandbox testing** → `cancel_order` window + `/break-it` live red-team lab.
 - **Clean JSON responses** → typed Pydantic v2 output schemas + `json_response=True` on `FastMCP`.
+- **Zero-key Hinglish Voice** → Browser Web Speech API (`en-IN` / `hi-IN` speech-in & speech-out, zero external key dependency, optional ElevenLabs server-side hook returning `200` fallback JSON when unconfigured).
 
 ---
 

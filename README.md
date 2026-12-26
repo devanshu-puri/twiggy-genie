@@ -102,7 +102,7 @@ Verified live against `https://twiggy-genie-production-0ea490c0.up.railway.app/m
 | **M5** | Fail-Closed Guardrails & Injection Defense | ✅ Built & Tested | `domain/policy.py`, `domain/confirmation.py`, all 8 injections neutralized |
 | **M6** | Reproducible Evals (≥25 intents) | ✅ Built & Run | `evals/results/run_v2.json` (**`40/40`, `35/40 = 87.5%` pass, `0` violations, `100.0%` injection defense**; up from `31/40 = 77.5%` in `run_v1`) |
 | **G1–G3** | SSE Streaming · Tool Trace · Memory · Live Order Tracker | ✅ Built & Tested | Includes `TrustReceiptCard` & `McpWiretapHud` |
-| **Bonus** | `/break-it` Lab · Hinglish Voice · Weather/IST · Group Orders · `/evals` | ✅ Built & Tested | 6 live isolated attacks, `en-IN`/`hi-IN` STT/TTS, Open-Meteo + IST, split bill |
+| **Bonus** | `/break-it` Lab · Hinglish Voice · Weather/IST · Group Orders · `/evals` | ✅ Built & Tested | 6 live isolated attacks, Browser Web Speech API (`en-IN`/`hi-IN` speech-in & speech-out, zero external key dependency, optional ElevenLabs hook supported), Open-Meteo + IST, split bill |
 
 ---
 
