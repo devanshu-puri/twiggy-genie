@@ -2,7 +2,7 @@
 
 > **Instructions for Antigravity:** Update statuses (`[ ] TODO` -> `[~] IN PROGRESS` -> `[x] DONE`) with file paths and test counts after EVERY completed task. Never lose track of a requirement or trap.
 
-**Last Updated:** 2026-12-26 18:47 IST (Final `run_v2` `35/40 = 87.5%` / `0` violations, `84/84` pytest, Inspector v2.13 proof, ready for submission)
+**Last Updated:** 2026-12-26 19:25 IST (100/100 pytest incl. 15 city aliases + 15 hidden `/mcp`, zero-key Voice TTS, `run_v2` `35/40 = 87.5%` / `0` violations, ready for submission)
 **Current Phase:** Phase 7 docs/audit complete (remaining: commit, `.env` + Neon + Render/Vercel deploy, live `run_v1`/`run_v2`, Inspector screenshot)
 
 ---

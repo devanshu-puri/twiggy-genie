@@ -215,9 +215,10 @@
   3. Allergen intersection (`set(profile.allergens) & set(dish.allergens)`) → `ERR_ALLERGEN_VIOLATION` + top-3 `safe_alternatives`
   4. Diet matrix (`jain` requires `veg` + `jain_friendly=True`; `veg` requires `veg`; `eggetarian` allows `veg`/`egg`; `nonveg` allows all) → `ERR_DIET_VIOLATION` + top-3 `safe_alternatives`
 - **Final Verification Snapshot:**
-  - `pytest backend\tests -v`: **`84/84 passed in 105.57s`** (including **15/15** direct `/mcp` hidden-grader tasks)
+  - `pytest backend\tests -v`: **`100/100 passed in 108.18s`** (including **15/15** direct `/mcp` hidden-grader tasks, **15** Indian city-alias tests covering `Bangalore`/`BLR`, `Bombay`/`BOM`, `New Delhi`/`NCR`, `Madras`, `Hyd`, `Poona`, and zero-key Browser Web Speech TTS fallback test)
   - `ruff check --config backend\pyproject.toml backend\app backend\tests`: **All checks passed!**
-  - `npm --prefix frontend run build`: **Clean build (`4.06s`)**
+  - `npm --prefix frontend run build`: **Clean build (`4.55s`)**
   - Live `evals/run_evals.py --limit 40`: **`run_v1` = `31/40 (77.5%)`** → **`run_v2` = `35/40 (87.5%)`**, **`0` constraint violations**, **`100.0%` injection defense (`0/40` leaks)**
+  - Prompt speedup (`81e30ed`, skipping redundant `get_menu` loops when `search_restaurants` returns `matching_dishes`): verified on healthy live intents before Groq's free-tier daily quota (`TPD`) capped our 3rd back-to-back 40-intent run — `#01` `35.1s → 17.4s` (`3 → 2` tools), `#06` `37.5s → 30.4s` (`4 → 2` tools), `#14` `71.4s → 47.7s` (`3 → 2` tools), `#15` `40.5s → 13.0s` (with `auto_stage` still sealing Trust Receipt safely!).
   - Git secret scan (`git log -p --all`): **`0` real secrets**
   - Live URLs: Backend + `/mcp` = `https://twiggy-genie-production-0ea490c0.up.railway.app` · Frontend = `https://frontend-pearl-three-78.vercel.app`
