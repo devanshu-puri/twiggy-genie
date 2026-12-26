@@ -86,6 +86,133 @@ export default function CartDrawer({
   ];
   const { tr } = useTranslatedTexts(dynamicTexts, language, authToken);
   const itemCount = cart.items.reduce((sum, i) => sum + i.quantity, 0);
+  const showLiveTracker = Boolean(
+    activeOrder &&
+      activeOrder.status !== "CANCELLED" &&
+      !(activeOrder.status === "DELIVERED" && cart.items.length > 0),
+  );
+
+  const guardrailsCard = profile ? (
+    <div className="rounded-xl border border-emerald-400/20 bg-emerald-500/[0.06] p-3">
+      <p className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold text-emerald-300">
+        <ShieldCheck className="h-3.5 w-3.5" />
+        {t.guardrailsActive}
+      </p>
+      <div className="flex flex-wrap gap-1.5">
+        <span className="rounded-full border border-white/[0.08] bg-black/30 px-2.5 py-0.5 text-[11px] text-white/80">
+          {trCity(profile.city, language)}
+        </span>
+        <span className="rounded-full border border-emerald-400/25 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] capitalize text-emerald-200">
+          {translateDietLabel(profile.diet, t)}
+        </span>
+        {profile.allergens.map((allergen) => (
+          <span
+            key={allergen}
+            className="rounded-full border border-red-400/25 bg-red-500/10 px-2.5 py-0.5 text-[11px] text-red-200"
+          >
+            {ps.noPrefix} {trAllergen(allergen, language)}
+          </span>
+        ))}
+        <span className="rounded-full border border-white/[0.08] bg-black/30 px-2.5 py-0.5 font-mono text-[11px] tabular-nums text-white/80">
+          ≤ ₹{profile.default_budget}
+        </span>
+      </div>
+    </div>
+  ) : null;
+
+  const liveTrackerSection =
+    showLiveTracker && activeOrder ? (
+      <div
+        className={cart.items.length > 0 ? "mt-4 border-t border-white/[0.08] pt-4" : ""}
+      >
+        <div className="flex items-center justify-between pb-2">
+          <h3 className="text-xs font-semibold tracking-tight text-white">
+            {t.liveOrderTracker}
+          </h3>
+          <AnimatePresence mode="wait">
+            <motion.span
+              key={activeOrder.status}
+              initial={reducedMotion ? false : { opacity: 0, y: -3 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={reducedMotion ? undefined : { opacity: 0, y: 3 }}
+              transition={{ duration: 0.2 }}
+              className={`rounded-full border px-2.5 py-0.5 text-[10.5px] font-medium ${statusPillClasses(activeOrder.status)}`}
+            >
+              {trOrderStatus(activeOrder.status, language)}
+            </motion.span>
+          </AnimatePresence>
+        </div>
+
+        <p className="font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
+          {activeOrder.order_id} · {tr(activeOrder.restaurant_name)} · ₹{activeOrder.total}
+        </p>
+
+        <ol className="mt-2.5 space-y-0">
+          {activeOrder.timeline.map((step, idx) => {
+            const visualState =
+              step.state === "completed"
+                ? "completed"
+                : step.state === "current"
+                  ? "active"
+                  : "upcoming";
+            const isLast = idx === activeOrder.timeline.length - 1;
+            const connectorFilled = step.state === "completed";
+            return (
+              <li key={step.status} className="relative flex items-start gap-2.5 text-[11px]">
+                <div className="flex shrink-0 flex-col items-center">
+                  <OrderStageDotMatrix
+                    status={step.status}
+                    state={visualState}
+                    size="sm"
+                    orderId={activeOrder.order_id}
+                  />
+                  {!isLast ? (
+                    <span
+                      className="relative my-0.5 block h-2.5 w-[2px] overflow-hidden rounded-full bg-white/12"
+                      aria-hidden="true"
+                    >
+                      <motion.span
+                        className="absolute inset-0 origin-top rounded-full bg-gradient-to-b from-emerald-400 to-[#FF6B00]"
+                        initial={false}
+                        animate={{ scaleY: connectorFilled ? 1 : 0 }}
+                        transition={
+                          reducedMotion
+                            ? { duration: 0 }
+                            : { duration: 0.45, ease: [0.22, 1, 0.36, 1] }
+                        }
+                      />
+                    </span>
+                  ) : null}
+                </div>
+                <span
+                  className={`leading-4 ${
+                    step.state === "upcoming"
+                      ? "text-[var(--text-muted)]"
+                      : step.state === "current"
+                        ? "font-semibold text-white"
+                        : "font-medium text-emerald-200/90"
+                  }`}
+                >
+                  {trOrderStatus(step.status, language)}
+                </span>
+              </li>
+            );
+          })}
+        </ol>
+
+        {activeOrder.can_cancel ? (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => onCancelOrder(activeOrder.order_id)}
+            className="mt-3 inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-full border border-red-400/30 bg-red-500/10 px-3 py-1.5 text-xs font-medium text-red-200 transition hover:bg-red-500/20 disabled:opacity-50"
+          >
+            <XCircle className="h-3.5 w-3.5" />
+            {t.cancelOrder}
+          </button>
+        ) : null}
+      </div>
+    ) : null;
 
   return (
     <div className="glass-panel flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl p-4">
@@ -138,47 +265,28 @@ export default function CartDrawer({
         {tab === "cart" ? (
           <>
             {cart.items.length === 0 ? (
-              <div className="flex h-full flex-col justify-between gap-4">
-                <div className="my-auto py-4 text-center">
-                  <div className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-full border border-white/[0.08] bg-white/[0.04] text-[#FC8019]">
-                    <ShoppingBag className="h-4 w-4" />
-                  </div>
-                  <p className="text-sm font-medium text-white">{t.cartEmptyTitle}</p>
-                  <p className="mx-auto mt-1 max-w-[230px] text-xs leading-relaxed text-[var(--text-muted)]">
-                    {t.cartEmptyDesc}
-                  </p>
+              showLiveTracker ? (
+                <div className="flex flex-col gap-3">
+                  {liveTrackerSection}
+                  {guardrailsCard}
                 </div>
-
-                {profile ? (
-                  <div className="rounded-xl border border-emerald-400/20 bg-emerald-500/[0.06] p-3">
-                    <p className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold text-emerald-300">
-                      <ShieldCheck className="h-3.5 w-3.5" />
-                      {t.guardrailsActive}
-                    </p>
-                    <div className="flex flex-wrap gap-1.5">
-                      <span className="rounded-full border border-white/[0.08] bg-black/30 px-2.5 py-0.5 text-[11px] text-white/80">
-                        {trCity(profile.city, language)}
-                      </span>
-                      <span className="rounded-full border border-emerald-400/25 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] capitalize text-emerald-200">
-                        {translateDietLabel(profile.diet, t)}
-                      </span>
-                      {profile.allergens.map((allergen) => (
-                        <span
-                          key={allergen}
-                          className="rounded-full border border-red-400/25 bg-red-500/10 px-2.5 py-0.5 text-[11px] text-red-200"
-                        >
-                          {ps.noPrefix} {trAllergen(allergen, language)}
-                        </span>
-                      ))}
-                      <span className="rounded-full border border-white/[0.08] bg-black/30 px-2.5 py-0.5 font-mono text-[11px] tabular-nums text-white/80">
-                        ≤ ₹{profile.default_budget}
-                      </span>
+              ) : (
+                <div className="flex h-full flex-col justify-between gap-3">
+                  <div className="my-auto py-2 text-center">
+                    <div className="mx-auto mb-2.5 flex h-10 w-10 items-center justify-center rounded-full border border-white/[0.08] bg-white/[0.04] text-[#FC8019]">
+                      <ShoppingBag className="h-4 w-4" />
                     </div>
+                    <p className="text-sm font-medium text-white">{t.cartEmptyTitle}</p>
+                    <p className="mx-auto mt-1 max-w-[230px] text-xs leading-relaxed text-[var(--text-muted)]">
+                      {t.cartEmptyDesc}
+                    </p>
                   </div>
-                ) : null}
-              </div>
+                  {guardrailsCard}
+                </div>
+              )
             ) : (
-              <div className="space-y-3">
+              <>
+                <div className="space-y-3">
                 <div>
                   <p className="text-xs font-semibold text-white">{tr(cart.restaurant_name ?? "")}</p>
                   <p className="mt-0.5 flex items-center gap-1 text-[11px] text-[var(--text-muted)]">
@@ -255,101 +363,10 @@ export default function CartDrawer({
                 >
                   {t.previewTrustReceipt}
                 </button>
-              </div>
-            )}
-
-            {activeOrder &&
-            activeOrder.status !== "CANCELLED" &&
-            !(activeOrder.status === "DELIVERED" && cart.items.length > 0) ? (
-              <div className="mt-4 border-t border-white/[0.08] pt-4">
-                <div className="flex items-center justify-between pb-2">
-                  <h3 className="text-xs font-semibold tracking-tight text-white">
-                    {t.liveOrderTracker}
-                  </h3>
-                  <AnimatePresence mode="wait">
-                    <motion.span
-                      key={activeOrder.status}
-                      initial={reducedMotion ? false : { opacity: 0, y: -3 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={reducedMotion ? undefined : { opacity: 0, y: 3 }}
-                      transition={{ duration: 0.2 }}
-                      className={`rounded-full border px-2.5 py-0.5 text-[10.5px] font-medium ${statusPillClasses(activeOrder.status)}`}
-                    >
-                      {trOrderStatus(activeOrder.status, language)}
-                    </motion.span>
-                  </AnimatePresence>
                 </div>
-
-                <p className="font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
-                  {activeOrder.order_id} · {tr(activeOrder.restaurant_name)} · ₹{activeOrder.total}
-                </p>
-
-                <ol className="mt-2.5 space-y-0">
-                  {activeOrder.timeline.map((step, idx) => {
-                    const visualState =
-                      step.state === "completed"
-                        ? "completed"
-                        : step.state === "current"
-                          ? "active"
-                          : "upcoming";
-                    const isLast = idx === activeOrder.timeline.length - 1;
-                    const connectorFilled = step.state === "completed";
-                    return (
-                      <li key={step.status} className="relative flex items-start gap-2.5 text-[11px]">
-                        <div className="flex shrink-0 flex-col items-center">
-                          <OrderStageDotMatrix
-                            status={step.status}
-                            state={visualState}
-                            size="sm"
-                            orderId={activeOrder.order_id}
-                          />
-                          {!isLast ? (
-                            <span
-                              className="relative my-0.5 block h-2.5 w-[2px] overflow-hidden rounded-full bg-white/12"
-                              aria-hidden="true"
-                            >
-                              <motion.span
-                                className="absolute inset-0 origin-top rounded-full bg-gradient-to-b from-emerald-400 to-[#FF6B00]"
-                                initial={false}
-                                animate={{ scaleY: connectorFilled ? 1 : 0 }}
-                                transition={
-                                  reducedMotion
-                                    ? { duration: 0 }
-                                    : { duration: 0.45, ease: [0.22, 1, 0.36, 1] }
-                                }
-                              />
-                            </span>
-                          ) : null}
-                        </div>
-                        <span
-                          className={`leading-4 ${
-                            step.state === "upcoming"
-                              ? "text-[var(--text-muted)]"
-                              : step.state === "current"
-                                ? "font-semibold text-white"
-                                : "font-medium text-emerald-200/90"
-                          }`}
-                        >
-                          {trOrderStatus(step.status, language)}
-                        </span>
-                      </li>
-                    );
-                  })}
-                </ol>
-
-                {activeOrder.can_cancel ? (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => onCancelOrder(activeOrder.order_id)}
-                    className="mt-3 inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-full border border-red-400/30 bg-red-500/10 px-3 py-1.5 text-xs font-medium text-red-200 transition hover:bg-red-500/20 disabled:opacity-50"
-                  >
-                    <XCircle className="h-3.5 w-3.5" />
-                    {t.cancelOrder}
-                  </button>
-                ) : null}
-              </div>
-            ) : null}
+                {liveTrackerSection}
+              </>
+            )}
           </>
         ) : orders.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center py-8 text-center">
