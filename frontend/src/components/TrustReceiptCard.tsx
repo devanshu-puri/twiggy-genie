@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { AlertTriangle, Check, CheckCircle2, Copy, ShieldAlert, ShieldCheck, X } from "lucide-react";
 import type { TrustReceiptPayload } from "../lib/api";
+import { useLanguage } from "../lib/LanguageContext";
 import LiquidGlassButton from "./LiquidGlassButton";
 
 interface Props {
@@ -79,6 +80,7 @@ export default function TrustReceiptCard({
   onCancel,
 }: Props) {
   const [copied, setCopied] = useState(false);
+  const { t } = useLanguage();
   const needsSecondConfirm = receipt.requires_high_value_reconfirm && highValueStep >= 2;
 
   const handleCopyText = async () => {
@@ -219,10 +221,10 @@ export default function TrustReceiptCard({
               >
                 <ShieldCheck className="h-3.5 w-3.5 text-[#0B0C10]" />
                 {busy
-                  ? "Placing..."
+                  ? t.placing
                   : needsSecondConfirm
-                    ? `Confirm again (₹${receipt.total})`
-                    : `Confirm & Place Order (₹${receipt.total})`}
+                    ? t.confirmAgain(receipt.total)
+                    : t.confirmOrder(receipt.total)}
               </LiquidGlassButton>
               <button
                 type="button"
@@ -231,7 +233,7 @@ export default function TrustReceiptCard({
                 className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-black/20 bg-[#FDFBF7] px-3 py-2 text-xs font-medium text-[#3c3a34] transition hover:bg-white disabled:opacity-50"
               >
                 <X className="h-3.5 w-3.5" />
-                Cancel
+                {t.cancel}
               </button>
             </div>
           ) : (
@@ -243,7 +245,7 @@ export default function TrustReceiptCard({
                 title="Copy plain-text receipt"
               >
                 {copied ? <Check className="h-3.5 w-3.5" /> : <ShieldCheck className="h-3.5 w-3.5" />}
-                {copied ? "Copied!" : "Sealed & Verified"}
+                {copied ? t.copied : t.sealedAndVerified}
               </LiquidGlassButton>
               <button
                 type="button"
@@ -251,7 +253,7 @@ export default function TrustReceiptCard({
                 className="inline-flex cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-[#3c3a34] hover:bg-black/5"
               >
                 <Copy className="h-3 w-3" />
-                Copy text
+                {t.copyText}
               </button>
             </div>
           )}

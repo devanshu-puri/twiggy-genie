@@ -15,6 +15,7 @@ import {
   type HealthResponse,
   type StoredAuth,
 } from "./lib/api";
+import { LanguageProvider } from "./lib/LanguageContext";
 import BreakItLab from "./pages/BreakItLab";
 import BrowsePage from "./pages/BrowsePage";
 import ConnectAiPage from "./pages/ConnectAiPage";
@@ -395,10 +396,12 @@ export default function App() {
     );
 
   return (
-    <div className="relative min-h-screen bg-[#06070A]">
-      <div className="swiggy-aurora" aria-hidden="true" />
-      <div className="noise-overlay" aria-hidden="true" />
-      <div className="relative z-10 min-h-screen">{content}</div>
-    </div>
+    <LanguageProvider>
+      <div className="relative min-h-screen bg-[#06070A]">
+        <div className="swiggy-aurora" aria-hidden="true" />
+        <div className="noise-overlay" aria-hidden="true" />
+        <div className="relative z-10 min-h-screen">{content}</div>
+      </div>
+    </LanguageProvider>
   );
 }

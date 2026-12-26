@@ -15,12 +15,14 @@ import {
 } from "lucide-react";
 import { getLanguageOption, type LanguageCode } from "../lib/i18n";
 import {
+  translateChatMessages,
   type ChatSessionSummary,
   type SearchResultCard,
   type SelectedContext,
   type ToolTraceEntry,
   type TrustReceiptPayload,
 } from "../lib/api";
+import { useLanguage } from "../lib/LanguageContext";
 import {
   type BrowserSpeechRecognitionLike,
   describeSpeechError,
@@ -305,6 +307,7 @@ function formatRelativeTime(iso: string): string {
 }
 
 export default function ChatPanel({
+  authToken,
   userName,
   userCity = "Bengaluru",
   language = "en",
@@ -335,10 +338,82 @@ export default function ChatPanel({
   mobileMiniCartBar,
 }: Props) {
   const firstName = (userName ?? "there").trim().split(/\s+/)[0] || "there";
+  const { t } = useLanguage();
   const langOpt = getLanguageOption(language);
-  const activeRow1 = suggestionRow1 && suggestionRow1.length > 0 ? suggestionRow1 : langOpt.marqueeRow1;
-  const activeRow2 = suggestionRow2 && suggestionRow2.length > 0 ? suggestionRow2 : langOpt.marqueeRow2;
+  const activeRow1 =
+    language !== "en"
+      ? langOpt.marqueeRow1
+      : suggestionRow1 && suggestionRow1.length > 0
+        ? suggestionRow1
+        : langOpt.marqueeRow1;
+  const activeRow2 =
+    language !== "en"
+      ? langOpt.marqueeRow2
+      : suggestionRow2 && suggestionRow2.length > 0
+        ? suggestionRow2
+        : langOpt.marqueeRow2;
   const quickIdeas = [...activeRow1, ...activeRow2];
+  const [translationCache, setTranslationCache] = useState<Record<string, string>>({});
+  const [translatingIds, setTranslatingIds] = useState<Record<string, boolean>>({});
+  const translationInFlight = useRef<Set<string>>(new Set());
+
+  // Translate existing visible assistant replies when switching language mid-chat.
+  useEffect(() => {
+    if (!authToken || streaming) return;
+    if (language === "en") return;
+    const targets = messages.filter((m) => {
+      if (m.role !== "assistant" || !m.content || m.isError) return false;
+      const key = `${m.id}::${language}`;
+      return !translationCache[key] && !translationInFlight.current.has(key);
+    });
+    if (targets.length === 0) return;
+
+    targets.forEach((m) => translationInFlight.current.add(`${m.id}::${language}`));
+    setTranslatingIds((prev) => {
+      const next = { ...prev };
+      targets.forEach((m) => {
+        next[`${m.id}::${language}`] = true;
+      });
+      return next;
+    });
+
+    let cancelled = false;
+    void translateChatMessages(
+      authToken,
+      targets.map((m) => m.content),
+      language,
+    )
+      .then((res) => {
+        if (cancelled) return;
+        setTranslationCache((prev) => {
+          const next = { ...prev };
+          targets.forEach((m, idx) => {
+            const val = res.translations[idx];
+            if (val) next[`${m.id}::${language}`] = val;
+          });
+          return next;
+        });
+      })
+      .catch(() => {
+        // Graceful fallback to original text on transient network/LLM error
+      })
+      .finally(() => {
+        targets.forEach((m) => translationInFlight.current.delete(`${m.id}::${language}`));
+        if (!cancelled) {
+          setTranslatingIds((prev) => {
+            const next = { ...prev };
+            targets.forEach((m) => {
+              delete next[`${m.id}::${language}`];
+            });
+            return next;
+          });
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [authToken, language, messages, streaming, translationCache]);
   const [draft, setDraft] = useState("");
   const [ideasOpen, setIdeasOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -520,7 +595,7 @@ export default function ChatPanel({
                   className="inline-flex cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium text-white/85 transition hover:bg-white/[0.08] hover:text-white"
                 >
                   <ArrowLeft className="h-3.5 w-3.5 text-[#FC8019]" />
-                  New chat
+                  {t.newChat}
                 </button>
               ) : null}
 
@@ -533,7 +608,7 @@ export default function ChatPanel({
                   className="inline-flex cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium text-white/75 transition hover:bg-white/[0.08] hover:text-white"
                 >
                   <History className="h-3.5 w-3.5 text-[#FFB088]" />
-                  <span>History</span>
+                  <span>{t.history}</span>
                   <span className="rounded-full bg-white/[0.07] px-1.5 font-mono text-[10px] tabular-nums text-white/60">
                     {sessions.length}
                   </span>
@@ -549,7 +624,7 @@ export default function ChatPanel({
                 className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-white/[0.08] bg-white/[0.04] px-2.5 py-1 text-xs font-medium text-white/80 transition hover:border-[#FC8019]/40 hover:text-white"
                 aria-expanded={ideasOpen}
               >
-                Quick ideas
+                {t.quickIdeas}
                 <ChevronDown
                   className={`h-3 w-3 transition-transform duration-150 ${
                     ideasOpen ? "rotate-180" : ""
@@ -626,7 +701,7 @@ export default function ChatPanel({
               >
                 <div className="mb-1.5 flex items-center justify-between px-2 py-1">
                   <span className="text-[11px] font-semibold uppercase tracking-wider text-white/55">
-                    Saved chats
+                    {t.savedChats}
                   </span>
                   <button
                     type="button"
@@ -640,7 +715,7 @@ export default function ChatPanel({
 
                 {sessions.length === 0 ? (
                   <p className="px-2 py-4 text-center text-xs text-[var(--text-muted)]">
-                    No saved chats yet.
+                    {t.noSavedChats}
                   </p>
                 ) : (
                   <ul className="space-y-1">
@@ -736,6 +811,14 @@ export default function ChatPanel({
           ) : (
           messages.map((msg) => {
             const isSpeaking = speakingId === msg.id;
+            const cacheKey = `${msg.id}::${language}`;
+            const displayContent =
+              msg.role === "assistant" && !msg.isError && language !== "en"
+                ? translationCache[cacheKey] ?? msg.content
+                : msg.content;
+            const isTranslating = Boolean(
+              msg.role === "assistant" && !msg.isError && language !== "en" && translatingIds[cacheKey],
+            );
             const hasCards = Boolean(msg.searchResults && msg.searchResults.length > 0);
             const isLoadingBubble =
               msg.role === "assistant" && streaming && !msg.content && !hasCards;
@@ -751,8 +834,13 @@ export default function ChatPanel({
                       : "border border-white/[0.08] bg-white/[0.04] text-[var(--text-primary)] backdrop-blur-xl"
                   }`}
                 >
-                  {msg.content ? (
-                    <FormattedMessage content={msg.content} />
+                  {isTranslating ? (
+                    <span className="mb-1 inline-flex items-center gap-1 rounded-full bg-[#FC8019]/15 px-2 py-0.5 text-[10px] font-medium text-[#FFD1B3]">
+                      {t.translating}
+                    </span>
+                  ) : null}
+                  {displayContent ? (
+                    <FormattedMessage content={displayContent} />
                   ) : isLoadingBubble ? (
                     <LoadingSkeleton stageLabel={loadingStage} agentState={agentState} />
                   ) : null}
@@ -766,33 +854,33 @@ export default function ChatPanel({
                         className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-[#FC8019]/40 bg-[#FC8019]/15 px-2.5 py-0.5 text-[11px] font-medium text-[#FFD1B3] transition hover:bg-[#FC8019]/25 disabled:opacity-50"
                       >
                         <RotateCcw className="h-3 w-3" />
-                        Retry
+                        {t.retry}
                       </button>
                     </div>
                   ) : null}
 
-                  {msg.role === "assistant" && msg.content && !msg.isError && ttsSupported ? (
+                  {msg.role === "assistant" && displayContent && !msg.isError && ttsSupported ? (
                     <div className="mt-2 flex justify-end border-t border-white/8 pt-1.5">
                       <button
                         type="button"
-                        onClick={() => void toggleSpeak(msg.id, msg.content)}
+                        onClick={() => void toggleSpeak(msg.id, displayContent)}
                         className={`inline-flex cursor-pointer items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium transition ${
                           isSpeaking
                             ? "border-red-400/50 bg-red-500/20 text-red-200 hover:bg-red-500/30"
                             : "border-white/10 bg-black/25 text-[var(--text-muted)] hover:text-amber-300"
                         }`}
-                        aria-label={isSpeaking ? "Stop reading reply" : "Read reply aloud"}
-                        title={isSpeaking ? "Stop reading" : "Read aloud"}
+                        aria-label={isSpeaking ? t.stop : t.listen}
+                        title={isSpeaking ? t.stop : t.listen}
                       >
                         {isSpeaking ? (
                           <>
                             <Square className="h-3 w-3 fill-current" />
-                            Stop
+                            {t.stop}
                           </>
                         ) : (
                           <>
                             <Volume2 className="h-3 w-3" />
-                            Listen
+                            {t.listen}
                           </>
                         )}
                       </button>
@@ -946,7 +1034,7 @@ export default function ChatPanel({
                 setDraft(e.target.value);
                 if (voiceHint) setVoiceHint(null);
               }}
-              placeholder={listening ? "Listening..." : langOpt.placeholder}
+              placeholder={listening ? `${t.listening}...` : langOpt.placeholder}
               className="min-w-0 flex-1 bg-transparent py-1.5 text-sm text-[var(--text-primary)] placeholder:text-[#6b7280] focus:outline-none"
             />
 
@@ -1002,7 +1090,7 @@ export default function ChatPanel({
             {listening ? (
               <span className="inline-flex items-center gap-1.5">
                 <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#FC8019]" />
-                Listening ({langOpt.speechLang}) — speak now...
+                {t.listening} ({langOpt.speechLang}) — speak now...
               </span>
             ) : (
               voiceHint

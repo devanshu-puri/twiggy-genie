@@ -31,11 +31,10 @@ import {
   type TrustReceiptPayload,
 } from "../lib/api";
 import {
-  loadStoredLanguage,
-  saveStoredLanguage,
   shortMealLabel,
   type LanguageCode,
 } from "../lib/i18n";
+import { useLanguage } from "../lib/LanguageContext";
 import type { AgentPillState } from "../components/AgentStatusPill";
 import AppHeader from "../components/AppHeader";
 import CartDrawer from "../components/CartDrawer";
@@ -85,7 +84,7 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
   const [catalogSuggestions, setCatalogSuggestions] = useState<CatalogSuggestions>(() =>
     getCityFallbackSuggestions(auth.user.profile.city, auth.user.profile.diet),
   );
-  const [language, setLanguage] = useState<LanguageCode>(() => loadStoredLanguage());
+  const { language, setLanguage, t } = useLanguage();
   const [chatSessions, setChatSessions] = useState<ChatSessionSummary[]>([]);
   const orderStreamAbort = useRef<AbortController | null>(null);
   const chatStreamAbort = useRef<AbortController | null>(null);
@@ -224,10 +223,12 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
     [auth.token, sessionId, sessionStorageKey, onSignOut],
   );
 
-  const handleLanguageChange = useCallback((next: LanguageCode) => {
-    setLanguage(next);
-    saveStoredLanguage(next);
-  }, []);
+  const handleLanguageChange = useCallback(
+    (next: LanguageCode) => {
+      setLanguage(next);
+    },
+    [setLanguage],
+  );
 
   const handleQuickProfileChange = useCallback(
     async (updates: Partial<{ city: string; diet: DietType }>) => {
@@ -734,7 +735,7 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
             {cartItemCount} {cartItemCount === 1 ? "item" : "items"} · ₹{cart.total}
           </span>
         </span>
-        <span className="font-semibold text-[#FFB088]">View Cart</span>
+        <span className="font-semibold text-[#FFB088]">{t.viewCart}</span>
       </button>
     ) : null;
 

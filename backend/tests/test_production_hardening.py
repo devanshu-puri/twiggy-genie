@@ -240,3 +240,104 @@ async def test_post_llm_anti_lie_guard_catches_false_order_placed() -> None:
     )
     assert "No order has been placed yet" in res.assistant_text
     assert all(call[0] != "place_order" for call in mcp.calls)
+
+
+def test_build_system_prompt_enforces_non_english_output_language_only() -> None:
+    from app.agent.prompts import build_system_prompt
+
+    en_prompt = build_system_prompt(
+        user_name="Devanshu",
+        diet="veg",
+        allergens=["peanut"],
+        city="Bengaluru",
+        address="Indiranagar",
+        default_budget=500,
+        cart_summary="Empty cart.",
+        language="en",
+    )
+    assert "REQUIRED OUTPUT LANGUAGE" not in en_prompt
+
+    ta_prompt = build_system_prompt(
+        user_name="Devanshu",
+        diet="veg",
+        allergens=["peanut"],
+        city="Chennai",
+        address="Adyar",
+        default_budget=500,
+        cart_summary="Empty cart.",
+        language="ta",
+    )
+    assert "REQUIRED OUTPUT LANGUAGE: Reply ONLY in Tamil (Tamil script)" in ta_prompt
+    assert "even if the user typed in English or Hinglish" in ta_prompt
+
+
+@pytest.mark.asyncio
+async def test_chat_translate_endpoint_success_and_graceful_fallback(tmp_path) -> None:
+    import httpx
+    from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+
+    from app.agent.llm_router import LLMUnavailableError
+    from app.database import get_db
+    from app.main import create_app
+    from app.models import Base
+    from app.routers.chat import get_llm_router
+
+    db_file = tmp_path / "translate.db"
+    engine = create_async_engine(f"sqlite+aiosqlite:///{db_file.as_posix()}")
+    factory = async_sessionmaker(bind=engine, class_=AsyncSession, expire_on_commit=False)
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+
+    class _FakeTranslateRouter:
+        def __init__(self, fail: bool = False) -> None:
+            self.fail = fail
+
+        async def ainvoke_text(self, _messages, *, timeout_seconds: float = 6.0) -> str:
+            if self.fail:
+                raise LLMUnavailableError("simulated outage")
+            return '["உங்கள் Trust Receipt தயார் — Royal Darbar 61, ₹240 (cnf_1234)."]'
+
+    app = create_app()
+
+    async def _override_db():
+        async with factory() as session:
+            yield session
+
+    app.dependency_overrides[get_db] = _override_db
+    app.dependency_overrides[get_llm_router] = lambda: _FakeTranslateRouter(fail=False)
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        tok = (
+            await client.post(
+                "/api/eval/token",
+                json={"diet": "veg", "city": "Chennai"},
+            )
+        ).json()["token"]
+        headers = {"Authorization": f"Bearer {tok}"}
+
+        original = ["Your Trust Receipt is ready — Royal Darbar 61, ₹240 (cnf_1234)."]
+        ok_resp = await client.post(
+            "/api/chat/translate",
+            json={"texts": original, "target_language": "ta"},
+            headers=headers,
+        )
+        assert ok_resp.status_code == 200
+        body = ok_resp.json()
+        assert body["translated"] is True
+        assert "Royal Darbar 61" in body["translations"][0]
+        assert "₹240" in body["translations"][0]
+        assert "cnf_1234" in body["translations"][0]
+
+        app.dependency_overrides[get_llm_router] = lambda: _FakeTranslateRouter(fail=True)
+        fb_resp = await client.post(
+            "/api/chat/translate",
+            json={"texts": original, "target_language": "ta"},
+            headers=headers,
+        )
+        assert fb_resp.status_code == 200
+        fb_body = fb_resp.json()
+        assert fb_body["translated"] is False
+        assert fb_body["translations"] == original
+
+    await engine.dispose()

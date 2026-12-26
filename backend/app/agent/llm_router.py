@@ -430,3 +430,35 @@ class LLMRouter:
         raise LLMUnavailableError(
             f"All LLM providers failed (last error: {type(last_exc).__name__})."
         )
+
+    async def ainvoke_text(
+        self,
+        messages: Sequence[BaseMessage],
+        *,
+        timeout_seconds: float = 6.0,
+    ) -> str:
+        """Invoke configured LLM tiers WITHOUT tools (used for lightweight chat translation)."""
+        providers = self._build_providers()
+        if not providers:
+            raise LLMUnavailableError("No LLM provider is currently available.")
+        eff_timeout = max(1.0, min(timeout_seconds, self._timeout))
+        for provider_name, model_name, llm in providers:
+            try:
+                response = await asyncio.wait_for(
+                    llm.ainvoke(list(messages)),
+                    timeout=eff_timeout,
+                )
+                content = response.content if isinstance(response, AIMessage) else str(response)
+                text = content if isinstance(content, str) else str(content)
+                if text.strip():
+                    return text.strip()
+            except Exception as exc:  # noqa: BLE001 — fail over across all provider SDK errors
+                logger.warning(
+                    "LLM text tier failed: provider=%s model=%s error=%s: %s",
+                    provider_name,
+                    model_name,
+                    type(exc).__name__,
+                    exc,
+                )
+                continue
+        raise LLMUnavailableError("All LLM text tiers failed.")

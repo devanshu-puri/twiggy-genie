@@ -11,6 +11,8 @@ import {
   XCircle,
 } from "lucide-react";
 import type { Cart, Order, UserProfile } from "../lib/api";
+import { translateDietLabel } from "../lib/i18n";
+import { useLanguage } from "../lib/LanguageContext";
 
 interface Props {
   cart: Cart;
@@ -62,6 +64,7 @@ export default function CartDrawer({
   onReorderOrder,
 }: Props) {
   const [tab, setTab] = useState<"cart" | "orders">("cart");
+  const { t } = useLanguage();
   const itemCount = cart.items.reduce((sum, i) => sum + i.quantity, 0);
 
   return (
@@ -84,7 +87,7 @@ export default function CartDrawer({
             }`}
           >
             <ShoppingBag className="h-3.5 w-3.5 text-[#FC8019]" />
-            <span>Cart &amp; Live</span>
+            <span>{t.cartAndLive}</span>
             {itemCount > 0 ? (
               <span className="rounded-full bg-[#FC8019]/25 px-1.5 font-mono text-[10px] tabular-nums text-[#FFD1B3]">
                 {itemCount}
@@ -104,7 +107,9 @@ export default function CartDrawer({
             }`}
           >
             <ReceiptText className="h-3.5 w-3.5 text-[#FFB088]" />
-            <span>Orders ({orders.length})</span>
+            <span>
+              {t.orders} ({orders.length})
+            </span>
           </button>
         </div>
       </div>
@@ -118,9 +123,9 @@ export default function CartDrawer({
                   <div className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-full border border-white/[0.08] bg-white/[0.04] text-[#FC8019]">
                     <ShoppingBag className="h-4 w-4" />
                   </div>
-                  <p className="text-sm font-medium text-white">Your cart is empty</p>
+                  <p className="text-sm font-medium text-white">{t.cartEmptyTitle}</p>
                   <p className="mx-auto mt-1 max-w-[230px] text-xs leading-relaxed text-[var(--text-muted)]">
-                    Ask Genie to compare dishes, then pick one to build a verified Trust Receipt.
+                    {t.cartEmptyDesc}
                   </p>
                 </div>
 
@@ -128,14 +133,14 @@ export default function CartDrawer({
                   <div className="rounded-xl border border-emerald-400/20 bg-emerald-500/[0.06] p-3">
                     <p className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold text-emerald-300">
                       <ShieldCheck className="h-3.5 w-3.5" />
-                      Safety guardrails active
+                      {t.guardrailsActive}
                     </p>
                     <div className="flex flex-wrap gap-1.5">
                       <span className="rounded-full border border-white/[0.08] bg-black/30 px-2.5 py-0.5 text-[11px] text-white/80">
                         {profile.city}
                       </span>
                       <span className="rounded-full border border-emerald-400/25 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] capitalize text-emerald-200">
-                        {profile.diet}
+                        {translateDietLabel(profile.diet, t)}
                       </span>
                       {profile.allergens.map((allergen) => (
                         <span
@@ -159,9 +164,9 @@ export default function CartDrawer({
                   <p className="mt-0.5 flex items-center gap-1 text-[11px] text-[var(--text-muted)]">
                     <Clock className="h-3 w-3 text-[#FC8019]" />
                     <span className="font-mono tabular-nums">
-                      ETA ~{cart.estimated_eta_minutes} min
+                      ETA ~{cart.estimated_eta_minutes} {t.minUnit}
                     </span>{" "}
-                    · free delivery
+                    · {t.freeDelivery}
                   </p>
                 </div>
 
@@ -216,7 +221,7 @@ export default function CartDrawer({
                 ) : null}
 
                 <div className="flex items-center justify-between border-t border-white/[0.08] pt-3 text-sm font-semibold">
-                  <span className="text-[var(--text-muted)]">Total</span>
+                  <span className="text-[var(--text-muted)]">{t.total}</span>
                   <span className="font-mono text-base tabular-nums text-[#FC8019]">
                     ₹{cart.total}
                   </span>
@@ -228,7 +233,7 @@ export default function CartDrawer({
                   onClick={onPreviewInChat}
                   className="w-full cursor-pointer rounded-full bg-gradient-to-r from-[#FF5200] to-[#FC8019] px-3 py-2.5 text-xs font-semibold text-white shadow-[0_8px_22px_-10px_rgba(255,82,0,0.7)] transition hover:brightness-110 disabled:opacity-50"
                 >
-                  Preview Trust Receipt
+                  {t.previewTrustReceipt}
                 </button>
               </div>
             )}
@@ -237,7 +242,7 @@ export default function CartDrawer({
               <div className="mt-4 border-t border-white/[0.08] pt-4">
                 <div className="flex items-center justify-between pb-2">
                   <h3 className="text-xs font-semibold tracking-tight text-white">
-                    Live order tracker
+                    {t.liveOrderTracker}
                   </h3>
                   <span
                     className={`rounded-full border px-2.5 py-0.5 text-[10.5px] font-medium ${statusPillClasses(activeOrder.status)}`}
@@ -283,7 +288,7 @@ export default function CartDrawer({
                     className="mt-3 inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-full border border-red-400/30 bg-red-500/10 px-3 py-1.5 text-xs font-medium text-red-200 transition hover:bg-red-500/20 disabled:opacity-50"
                   >
                     <XCircle className="h-3.5 w-3.5" />
-                    Cancel order
+                    {t.cancelOrder}
                   </button>
                 ) : null}
               </div>
@@ -294,9 +299,9 @@ export default function CartDrawer({
             <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-full border border-white/[0.08] bg-white/[0.04] text-[#FFB088]">
               <ReceiptText className="h-4 w-4" />
             </div>
-            <p className="text-sm font-medium text-white">No orders yet</p>
+            <p className="text-sm font-medium text-white">{t.noOrdersTitle}</p>
             <p className="mx-auto mt-1 max-w-[220px] text-xs leading-relaxed text-[var(--text-muted)]">
-              Past and live orders will appear here with itemized dishes and 1-click reorder.
+              {t.noOrdersDesc}
             </p>
           </div>
         ) : (
@@ -356,7 +361,7 @@ export default function CartDrawer({
                         className="inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-full border border-[#FC8019]/35 bg-[#FC8019]/12 px-3 py-1.5 text-[11px] font-semibold text-[#FFD1B3] transition hover:border-[#FC8019]/60 hover:bg-[#FC8019]/20 disabled:opacity-50"
                       >
                         <RotateCcw className="h-3 w-3" />
-                        {isReordering ? "Checking..." : "Reorder"}
+                        {isReordering ? t.checking : t.reorder}
                       </button>
                     ) : null}
                     {order.can_cancel ? (
@@ -367,7 +372,7 @@ export default function CartDrawer({
                         className="inline-flex cursor-pointer items-center justify-center gap-1 rounded-full border border-red-400/30 bg-red-500/10 px-3 py-1.5 text-[11px] font-medium text-red-200 transition hover:bg-red-500/20 disabled:opacity-50"
                       >
                         <XCircle className="h-3 w-3" />
-                        Cancel
+                        {t.cancel}
                       </button>
                     ) : null}
                   </div>

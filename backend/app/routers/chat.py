@@ -13,13 +13,14 @@ from typing import Any, Literal
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent.graph import run_genie_turn
-from app.agent.llm_router import LLMRouter, SlidingWindowRateLimiter
+from app.agent.llm_router import LLMRouter, LLMUnavailableError, SlidingWindowRateLimiter
 from app.agent.mcp_client import TwiggyMCPClient
 from app.database import get_db
 from app.models import ChatMessage, ChatSession, Confirmation, User
@@ -105,6 +106,62 @@ class ChatConfirmRequest(BaseModel):
     action: Literal["confirm_order", "cancel_preview"] = "confirm_order"
     confirmation_id: str | None = Field(default=None, max_length=64)
     language: Literal["en", "hi", "kn", "te", "ta"] = "en"
+
+
+class ChatTranslateRequest(BaseModel):
+    texts: list[str] = Field(..., min_length=1, max_length=25)
+    target_language: Literal["en", "hi", "kn", "te", "ta"]
+
+
+_TRANSLATE_LANG_META: dict[str, tuple[str, str]] = {
+    "en": ("English", "Latin"),
+    "hi": ("Hindi", "Devanagari"),
+    "ta": ("Tamil", "Tamil script"),
+    "kn": ("Kannada", "Kannada script"),
+    "te": ("Telugu", "Telugu script"),
+}
+
+
+@router.post("/chat/translate")
+async def translate_chat_messages(
+    payload: ChatTranslateRequest,
+    _current_user: User = Depends(get_current_user),
+    llm_router: LLMRouter = Depends(get_llm_router),
+) -> dict[str, Any]:
+    """Translate visible assistant replies into target_language with 6s graceful fallback."""
+    lang_name, script_name = _TRANSLATE_LANG_META[payload.target_language]
+    system_prompt = (
+        f"You are a concise UI translator. Translate every string in the input JSON array into "
+        f"{lang_name} ({script_name}). Keep restaurant names, dish names, ₹ amounts, and "
+        "ord_/cnf_ IDs verbatim. Return ONLY a valid JSON array of translated strings in the "
+        "exact same order and length — no markdown fences, no commentary."
+    )
+    user_prompt = json.dumps(payload.texts, ensure_ascii=False)
+    try:
+        raw = await llm_router.ainvoke_text(
+            [SystemMessage(content=system_prompt), HumanMessage(content=user_prompt)],
+            timeout_seconds=6.0,
+        )
+        cleaned = raw.strip()
+        if cleaned.startswith("```"):
+            cleaned = cleaned.strip("`")
+            if cleaned.lower().startswith("json"):
+                cleaned = cleaned[4:].strip()
+        parsed = json.loads(cleaned)
+        if isinstance(parsed, list) and len(parsed) == len(payload.texts):
+            return {
+                "target_language": payload.target_language,
+                "translations": [str(item) for item in parsed],
+                "translated": True,
+            }
+    except (LLMUnavailableError, json.JSONDecodeError, ValueError, TypeError) as exc:
+        logger.warning("Chat translate fallback (%s): %s", payload.target_language, type(exc).__name__)
+
+    return {
+        "target_language": payload.target_language,
+        "translations": list(payload.texts),
+        "translated": False,
+    }
 
 
 async def _build_order_memory_summary(session: AsyncSession, user_id: str) -> str:

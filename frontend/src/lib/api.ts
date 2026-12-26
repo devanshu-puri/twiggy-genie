@@ -869,6 +869,21 @@ export function deleteChatSession(token: string, sessionId: string): Promise<voi
   );
 }
 
+export function translateChatMessages(
+  token: string,
+  texts: string[],
+  targetLanguage: string,
+): Promise<{ target_language: string; translations: string[]; translated: boolean }> {
+  return apiJson<{ target_language: string; translations: string[]; translated: boolean }>(
+    "/api/chat/translate",
+    {
+      method: "POST",
+      body: JSON.stringify({ texts, target_language: targetLanguage }),
+    },
+    token,
+  );
+}
+
 export async function synthesizeSpeech(token: string, text: string): Promise<Blob | null> {
   try {
     const response = await fetch(`${getApiBaseUrl()}/api/voice/tts`, {
