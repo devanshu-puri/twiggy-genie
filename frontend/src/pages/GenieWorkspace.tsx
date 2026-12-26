@@ -87,6 +87,7 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
   const [suggestedQuantity, setSuggestedQuantity] = useState(1);
   const [placedConfirmationIds, setPlacedConfirmationIds] = useState<string[]>([]);
   const [celebrationOrderId, setCelebrationOrderId] = useState<string | null>(null);
+  const [activeChatOrderId, setActiveChatOrderId] = useState<string | null>(null);
   const [conflictDish, setConflictDish] = useState<{
     dish_id: string;
     dish_name: string;
@@ -102,6 +103,41 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
   const orderStreamAbort = useRef<AbortController | null>(null);
   const chatStreamAbort = useRef<AbortController | null>(null);
   const sessionStorageKey = `twiggy_active_session_${auth.user.id}`;
+  const dismissedTrackerKey = `twiggy_dismissed_tracker_${auth.user.id}`;
+  const dismissedTrackerIdsRef = useRef<Set<string>>(new Set());
+
+  // Hydrate dismissed tracker order IDs once per user so delivered orders never reappear in Cart & Live.
+  useEffect(() => {
+    const nextSet = new Set<string>();
+    try {
+      const raw = localStorage.getItem(dismissedTrackerKey);
+      if (raw) {
+        const parsed = JSON.parse(raw) as unknown;
+        if (Array.isArray(parsed)) {
+          parsed.forEach((id) => {
+            if (typeof id === "string" && id) nextSet.add(id);
+          });
+        }
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    dismissedTrackerIdsRef.current = nextSet;
+  }, [dismissedTrackerKey]);
+
+  const dismissOrderFromTracker = useCallback(
+    (orderId: string) => {
+      dismissedTrackerIdsRef.current.add(orderId);
+      try {
+        const recent = Array.from(dismissedTrackerIdsRef.current).slice(-50);
+        localStorage.setItem(dismissedTrackerKey, JSON.stringify(recent));
+      } catch {
+        // Ignore storage errors
+      }
+      setActiveOrder((cur) => (cur?.order_id === orderId ? null : cur));
+    },
+    [dismissedTrackerKey],
+  );
 
   const hydrateSessionDetail = useCallback((detail: ChatSessionDetail) => {
     setSessionId(detail.id);
@@ -267,7 +303,12 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
       ]);
       setCart(nextCart);
       setOrders(nextOrders);
-      setActiveOrder(nextOrders[0] ?? null);
+      const latest = nextOrders[0] ?? null;
+      if (latest && dismissedTrackerIdsRef.current.has(latest.order_id)) {
+        setActiveOrder(null);
+      } else {
+        setActiveOrder(latest);
+      }
     } catch (err) {
       if (err instanceof AuthExpiredError) {
         onSignOut();
@@ -318,12 +359,33 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
     void streamOrderStatus(
       auth.token,
       activeOrder.order_id,
-      (updated) => setActiveOrder(updated),
+      (updated) => {
+        setOrders((prev) =>
+          prev.map((o) => (o.order_id === updated.order_id ? updated : o)),
+        );
+        if (!dismissedTrackerIdsRef.current.has(updated.order_id)) {
+          setActiveOrder(updated);
+        }
+      },
       () => undefined,
       controller.signal,
     );
     return () => controller.abort();
   }, [auth.token, activeOrder?.order_id]);
+
+  // Smoothly clear DELIVERED orders from Cart & Live after ~7s while preserving them in Orders tab.
+  useEffect(() => {
+    if (!activeOrder || activeOrder.status !== "DELIVERED") return;
+    const targetOrderId = activeOrder.order_id;
+    if (dismissedTrackerIdsRef.current.has(targetOrderId)) {
+      setActiveOrder(null);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      dismissOrderFromTracker(targetOrderId);
+    }, 7000);
+    return () => window.clearTimeout(timer);
+  }, [activeOrder?.order_id, activeOrder?.status, dismissOrderFromTracker]);
 
   const handleStopStreaming = useCallback(() => {
     chatStreamAbort.current?.abort();
@@ -477,6 +539,7 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
               setUiPhase("ORDER_ACTIVE");
               setSuggestedQuantity(1);
               setCelebrationOrderId(placedOrderId);
+              setActiveChatOrderId(placedOrderId);
               setMessages((prev) =>
                 prev.map((m) => (m.id === assistantId ? { ...m, orderId: placedOrderId } : m)),
               );
@@ -558,6 +621,10 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
     setUiPhase("IDLE");
     setSuggestedQuantity(1);
     setConflictDish(null);
+    setActiveChatOrderId(null);
+    if (activeOrder && ["DELIVERED", "CANCELLED"].includes(activeOrder.status)) {
+      dismissOrderFromTracker(activeOrder.order_id);
+    }
     setAgentState("thinking");
     setLoadingStage("Thinking");
     try {
@@ -565,7 +632,7 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
     } catch {
       // Ignore storage errors
     }
-  }, [sessionStorageKey]);
+  }, [sessionStorageKey, activeOrder, dismissOrderFromTracker]);
 
   const handleAskMoreDish = useCallback(
     (card: SearchResultCard, question: string) => {
@@ -677,6 +744,7 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
         setUiPhase("ORDER_ACTIVE");
         setSuggestedQuantity(1);
         setCelebrationOrderId(placedId);
+        setActiveChatOrderId(placedId);
       } else if (action === "cancel_preview") {
         setUiPhase(cart.items.length > 0 ? "CART_READY" : "IDLE");
       }
@@ -904,6 +972,7 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
             onConfirm={(cnfId) => void handleConfirmAction("confirm_order", cnfId)}
             onCancelPreview={() => void handleConfirmAction("cancel_preview")}
             activeOrder={activeOrder}
+            activeChatOrderId={activeChatOrderId}
             orders={orders}
             onFocusOrderTracker={() => setMobileSheet("cart")}
             uiPhase={uiPhase}

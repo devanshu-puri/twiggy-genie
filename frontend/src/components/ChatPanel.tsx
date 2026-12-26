@@ -153,6 +153,7 @@ interface Props {
   onConfirm: (confirmationId: string) => void;
   onCancelPreview: () => void;
   activeOrder?: Order | null;
+  activeChatOrderId?: string | null;
   orders?: Order[];
   onFocusOrderTracker?: () => void;
   uiPhase?: UIPhase;
@@ -351,6 +352,7 @@ export default function ChatPanel({
   onConfirm,
   onCancelPreview,
   activeOrder = null,
+  activeChatOrderId,
   orders = [],
   onFocusOrderTracker,
   uiPhase = "IDLE",
@@ -369,16 +371,17 @@ export default function ChatPanel({
   const { t } = useLanguage();
   // Match only the LATEST order confirmation bubble for the active order so older orders never stack pills.
   const latestOrderBubbleId = useMemo(() => {
-    if (!activeOrder?.order_id) return null;
+    const targetId = activeChatOrderId === undefined ? activeOrder?.order_id : activeChatOrderId;
+    if (!targetId) return null;
     for (let i = messages.length - 1; i >= 0; i -= 1) {
       const m = messages[i];
       if (m.role !== "assistant") continue;
-      if (m.orderId === activeOrder.order_id || m.content.includes(activeOrder.order_id)) {
+      if (m.orderId === targetId || m.content.includes(targetId)) {
         return m.id;
       }
     }
     return null;
-  }, [messages, activeOrder?.order_id]);
+  }, [messages, activeOrder?.order_id, activeChatOrderId]);
   const langOpt = getLanguageOption(language);
   const activeRow1 =
     language !== "en"
@@ -988,9 +991,6 @@ export default function ChatPanel({
                           {trOrderStatus(activeOrder.status, language)}
                         </motion.span>
                       </AnimatePresence>
-                      <span className="font-mono text-[10.5px] tabular-nums text-[var(--text-muted)]">
-                        • {activeOrder.order_id}
-                      </span>
                     </button>
                   </div>
                 ) : null}
