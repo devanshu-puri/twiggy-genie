@@ -39,7 +39,7 @@
 | **Live Web App (Vercel)** | https://frontend-pearl-three-78.vercel.app — click **Try as Guest** (no sign-up), browse safe kitchens in **`/browse`**, compare dish cards & confirm **Trust Receipts** in Genie chat, connect external AI clients in **`/connect`**, or try **`/break-it`**, **`/group`**, and **`/evals`**. |
 | **Backend & Remote `/mcp` (Railway)** | `https://twiggy-genie-production-0ea490c0.up.railway.app/mcp` (Streamable HTTP, Bearer-authenticated, zero `307` redirects) |
 | **Health Check** | https://twiggy-genie-production-0ea490c0.up.railway.app/healthz (`200 ok` · `120` restaurants · `3,000` dishes · PostgreSQL connected) |
-| **Architecture & Logs** | [ARCHITECTURE.md](./ARCHITECTURE.md) &#183; [docs/AI_LOG.md](./docs/AI_LOG.md) &#183; [Interview Walkthrough Guide](./docs/interview_walkthrough_deep_dive_codebase_guide.md) |
+| **Architecture & Evals** | [ARCHITECTURE.md](./ARCHITECTURE.md) &#183; [evals/results/run_v2_summary.md](./evals/results/run_v2_summary.md) |
 | **GitHub Repo (Public)** | https://github.com/devanshu-puri/twiggy-genie |
 
 ---
