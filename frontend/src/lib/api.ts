@@ -876,6 +876,25 @@ export interface GroupRestaurantMenu {
   dishes: GroupMenuDish[];
 }
 
+export interface GroupSummary {
+  id: string;
+  code: string;
+  city: string;
+  status: string;
+  is_host: boolean;
+  member_count: number;
+  item_count: number;
+  restaurant_name: string | null;
+  kitchen_count: number;
+  grand_total: number;
+  order_ids: string[];
+  updated_at: string;
+}
+
+export function fetchMyGroups(token: string): Promise<GroupSummary[]> {
+  return apiJson<GroupSummary[]>("/api/groups", { method: "GET" }, token);
+}
+
 export function createGroup(token: string, restaurantId?: string): Promise<GroupSnapshot> {
   return apiJson<GroupSnapshot>(
     "/api/groups",

@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { createPortal } from "react-dom";
 import {
   ArrowLeft,
   Check,
   CheckCircle2,
   Clock,
   Copy,
+  History,
   Link2,
   Minus,
   Plus,
@@ -31,6 +33,7 @@ import {
   fetchGroupLiveOrders,
   fetchGroupMenu,
   fetchGroupRestaurants,
+  fetchMyGroups,
   getApiBaseUrl,
   joinGroup,
   removeGroupItem,
@@ -43,6 +46,7 @@ import {
   type GroupRestaurantMenu,
   type GroupRestaurantSummary,
   type GroupSnapshot,
+  type GroupSummary,
   type StoredAuth,
 } from "../lib/api";
 
@@ -131,6 +135,14 @@ export default function GroupOrderPage({
 }: Props) {
   const reducedMotion = Boolean(useReducedMotion());
   const [group, setGroup] = useState<GroupSnapshot | null>(null);
+  const [groupHistory, setGroupHistory] = useState<GroupSummary[]>([]);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyPos, setHistoryPos] = useState<{ top: number; right: number; isMobile: boolean }>({
+    top: 112,
+    right: 24,
+    isMobile: false,
+  });
+  const historyBtnRef = useRef<HTMLButtonElement>(null);
   const [liveOrders, setLiveOrders] = useState<GroupLiveOrder[]>([]);
   const [liveConnected, setLiveConnected] = useState(false);
 
@@ -200,6 +212,39 @@ export default function GroupOrderPage({
     },
     [auth?.token, pickDefaultMember],
   );
+
+  const refreshHistory = useCallback(async () => {
+    if (!auth?.token) {
+      setGroupHistory([]);
+      return;
+    }
+    try {
+      const list = await fetchMyGroups(auth.token);
+      setGroupHistory(list);
+    } catch {
+      // Keep existing history quietly
+    }
+  }, [auth?.token]);
+
+  useEffect(() => {
+    void refreshHistory();
+  }, [refreshHistory, group?.code, group?.status]);
+
+  const openHistoryPopover = () => {
+    if (historyOpen) {
+      setHistoryOpen(false);
+      return;
+    }
+    const rect = historyBtnRef.current?.getBoundingClientRect();
+    const isMobile = window.innerWidth < 640;
+    setHistoryPos({
+      top: rect ? rect.bottom + 8 : 112,
+      right: rect ? Math.max(16, window.innerWidth - rect.right) : 16,
+      isMobile,
+    });
+    setHistoryOpen(true);
+    void refreshHistory();
+  };
 
   useEffect(() => {
     if (codeFromRoute) {
@@ -644,34 +689,52 @@ export default function GroupOrderPage({
             </p>
           </div>
 
-          {group ? (
-            <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {auth ? (
               <button
+                ref={historyBtnRef}
                 type="button"
-                onClick={() => void handleCopy("code")}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-white/12 bg-white/[0.05] px-3.5 py-2 text-xs font-medium text-white transition hover:border-white/25 hover:bg-white/[0.09]"
+                onClick={openHistoryPopover}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-white/12 bg-white/[0.05] px-3.5 py-2 text-xs font-medium text-white transition hover:border-[#FC8019]/45 hover:bg-white/[0.09]"
               >
-                {copiedType === "code" ? (
-                  <Check className="h-3.5 w-3.5 text-emerald-400" />
-                ) : (
-                  <Copy className="h-3.5 w-3.5 text-white/70" />
-                )}
-                {copiedType === "code" ? "Code copied" : "Copy code"}
+                <History className="h-3.5 w-3.5 text-[#FC8019]" />
+                History
+                {groupHistory.length > 0 ? (
+                  <span className="rounded-full bg-white/10 px-1.5 py-0.5 font-mono text-[10px] text-white/85">
+                    {groupHistory.length}
+                  </span>
+                ) : null}
               </button>
-              <button
-                type="button"
-                onClick={() => void handleCopy("link")}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-gradient-to-r from-[#FF5200] to-[#FC8019] px-3.5 py-2 text-xs font-semibold text-white shadow-[0_8px_22px_-8px_rgba(255,82,0,0.6)] transition hover:brightness-110"
-              >
-                {copiedType === "link" ? (
-                  <Check className="h-3.5 w-3.5" />
-                ) : (
-                  <Link2 className="h-3.5 w-3.5" />
-                )}
-                {copiedType === "link" ? "Link copied!" : "Share invite link"}
-              </button>
-            </div>
-          ) : null}
+            ) : null}
+            {group ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => void handleCopy("code")}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-white/12 bg-white/[0.05] px-3.5 py-2 text-xs font-medium text-white transition hover:border-white/25 hover:bg-white/[0.09]"
+                >
+                  {copiedType === "code" ? (
+                    <Check className="h-3.5 w-3.5 text-emerald-400" />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5 text-white/70" />
+                  )}
+                  {copiedType === "code" ? "Code copied" : "Copy code"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleCopy("link")}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-gradient-to-r from-[#FF5200] to-[#FC8019] px-3.5 py-2 text-xs font-semibold text-white shadow-[0_8px_22px_-8px_rgba(255,82,0,0.6)] transition hover:brightness-110"
+                >
+                  {copiedType === "link" ? (
+                    <Check className="h-3.5 w-3.5" />
+                  ) : (
+                    <Link2 className="h-3.5 w-3.5" />
+                  )}
+                  {copiedType === "link" ? "Link copied!" : "Share invite link"}
+                </button>
+              </>
+            ) : null}
+          </div>
         </header>
 
         {/* Feedback banners */}
@@ -1845,6 +1908,93 @@ export default function GroupOrderPage({
           </div>
         )}
       </main>
+
+      {historyOpen
+        ? createPortal(
+            <>
+              <div
+                className="fixed inset-0 z-[50] bg-black/35"
+                onClick={() => setHistoryOpen(false)}
+                aria-hidden="true"
+              />
+              <div
+                role="dialog"
+                aria-label="Group table history"
+                style={
+                  historyPos.isMobile
+                    ? { top: historyPos.top, left: 16, right: 16 }
+                    : { top: historyPos.top, right: historyPos.right, width: 340 }
+                }
+                className="fixed z-[60] max-h-[65vh] overflow-y-auto rounded-2xl border border-white/15 bg-[#0B0D13]/96 p-3 shadow-2xl backdrop-blur-2xl"
+              >
+                <div className="flex items-center justify-between border-b border-white/[0.08] px-1 pb-2">
+                  <span className="text-xs font-semibold text-white">Your group tables</span>
+                  <button
+                    type="button"
+                    onClick={() => setHistoryOpen(false)}
+                    className="cursor-pointer rounded-md p-1 text-white/50 hover:bg-white/10 hover:text-white"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+
+                {groupHistory.length === 0 ? (
+                  <p className="px-2 py-6 text-center text-xs text-[var(--text-muted)]">
+                    No group tables yet — start or join one to see it here.
+                  </p>
+                ) : (
+                  <ul className="mt-2 space-y-1.5">
+                    {groupHistory.map((item) => {
+                      const active = group?.code === item.code;
+                      return (
+                        <li key={item.id}>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setHistoryOpen(false);
+                              onNavigate(`/group/${item.code}`);
+                            }}
+                            className={`w-full cursor-pointer rounded-xl border px-3 py-2.5 text-left transition ${
+                              active
+                                ? "border-[#FC8019]/60 bg-[#FC8019]/15"
+                                : "border-white/[0.07] bg-white/[0.03] hover:border-white/20 hover:bg-white/[0.07]"
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-mono text-xs font-semibold text-white">
+                                Table {item.code}
+                              </span>
+                              <div className="flex items-center gap-1.5">
+                                <span className="rounded-full bg-white/10 px-1.5 py-0.5 text-[9.5px] text-white/75">
+                                  {item.is_host ? "Host" : "Joined"}
+                                </span>
+                                <span
+                                  className={`rounded-full border px-2 py-0.5 text-[9.5px] font-semibold ${
+                                    item.status === "ordered"
+                                      ? "border-emerald-400/35 bg-emerald-500/15 text-emerald-300"
+                                      : "border-[#FC8019]/35 bg-[#FC8019]/15 text-[#FFD1B3]"
+                                  }`}
+                                >
+                                  {item.status === "ordered" ? "Ordered" : "Open"}
+                                </span>
+                              </div>
+                            </div>
+                            <p className="mt-1 truncate text-[11px] text-[var(--text-muted)]">
+                              {item.restaurant_name ?? "No kitchen yet"} · {item.member_count}{" "}
+                              {item.member_count === 1 ? "person" : "people"}
+                              {item.grand_total > 0 ? ` · ₹${item.grand_total}` : ""}
+                            </p>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+            </>,
+            document.body,
+          )
+        : null}
     </div>
   );
 }

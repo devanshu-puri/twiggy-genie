@@ -969,6 +969,81 @@ async def get_group_live_orders(session: AsyncSession, code: str) -> list[dict[s
     return out
 
 
+async def list_user_groups(session: AsyncSession, user_id: str) -> list[dict[str, Any]]:
+    """List group tables hosted OR joined by ``user_id`` (most recently updated first)."""
+    hosted_ids = select(GroupSession.id).where(GroupSession.host_user_id == user_id)
+    joined_ids = select(GroupMember.group_id).where(GroupMember.user_id == user_id)
+    stmt = (
+        select(GroupSession)
+        .options(selectinload(GroupSession.members), selectinload(GroupSession.items))
+        .where(GroupSession.id.in_(hosted_ids.union(joined_ids)))
+        .order_by(GroupSession.updated_at.desc())
+        .limit(40)
+    )
+    groups = list((await session.scalars(stmt)).all())
+    if not groups:
+        return []
+
+    all_dish_ids = {it.dish_id for g in groups for it in g.items}
+    dishes = (
+        list((await session.scalars(select(Dish).where(Dish.id.in_(all_dish_ids)))).all())
+        if all_dish_ids
+        else []
+    )
+    dish_map = {d.id: d for d in dishes}
+    all_rest_ids = {d.restaurant_id for d in dishes}
+    all_rest_ids.update(g.restaurant_id for g in groups if g.restaurant_id)
+    rests = (
+        list((await session.scalars(select(Restaurant).where(Restaurant.id.in_(all_rest_ids)))).all())
+        if all_rest_ids
+        else []
+    )
+    rest_map = {r.id: r.name for r in rests}
+
+    out: list[dict[str, Any]] = []
+    for g in groups:
+        kitchen_ids: list[str] = []
+        subtotal = 0
+        item_count = 0
+        for it in g.items:
+            dish = dish_map.get(it.dish_id)
+            if dish is None:
+                continue
+            subtotal += dish.price * it.quantity
+            item_count += it.quantity
+            if dish.restaurant_id not in kitchen_ids:
+                kitchen_ids.append(dish.restaurant_id)
+        if not kitchen_ids and g.restaurant_id:
+            kitchen_ids.append(g.restaurant_id)
+
+        if not kitchen_ids:
+            kitchen_label: str | None = None
+        elif len(kitchen_ids) == 1:
+            kitchen_label = rest_map.get(kitchen_ids[0], "Kitchen")
+        else:
+            first_name = rest_map.get(kitchen_ids[0], "Kitchen")
+            kitchen_label = f"{first_name} +{len(kitchen_ids) - 1} more"
+
+        delivery_fee = DELIVERY_FEE * len(kitchen_ids) if subtotal > 0 else 0
+        out.append(
+            {
+                "id": g.id,
+                "code": g.code,
+                "city": g.city,
+                "status": g.status,
+                "is_host": g.host_user_id == user_id,
+                "member_count": len(g.members),
+                "item_count": item_count,
+                "restaurant_name": kitchen_label,
+                "kitchen_count": len(kitchen_ids),
+                "grand_total": subtotal + delivery_fee,
+                "order_ids": list(g.order_ids or ([g.order_id] if g.order_id else [])),
+                "updated_at": g.updated_at.isoformat(),
+            }
+        )
+    return out
+
+
 async def get_group_snapshot(
     session: AsyncSession,
     code: str,

@@ -355,3 +355,13 @@ async def test_group_multikitchen_code_only_join_split_evenly_and_order_flag(
     outsider_headers = {"Authorization": f"Bearer {outsider_signup.json()['access_token']}"}
     assert (await group_client.get("/api/orders", headers=outsider_headers)).json() == []
     assert (await group_client.get(f"/api/orders/{shared_oid}", headers=outsider_headers)).status_code == 404
+
+    # Group history (GET /api/groups) lists the table for BOTH host and signed-in friend, never outsiders.
+    host_hist = (await group_client.get("/api/groups", headers=host_headers)).json()
+    friend_hist = (await group_client.get("/api/groups", headers=friend_headers)).json()
+    outsider_hist = (await group_client.get("/api/groups", headers=outsider_headers)).json()
+    assert [g["code"] for g in host_hist] == [code]
+    assert host_hist[0]["is_host"] is True
+    assert [g["code"] for g in friend_hist] == [code]
+    assert friend_hist[0]["is_host"] is False
+    assert outsider_hist == []

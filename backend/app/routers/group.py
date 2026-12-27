@@ -31,6 +31,7 @@ from app.services.group_service import (
     get_group_snapshot,
     join_group_session,
     list_group_restaurants,
+    list_user_groups,
     remove_group_item,
     split_all_eligible,
     update_group_item,
@@ -111,6 +112,15 @@ async def list_eval_results() -> list[dict[str, Any]]:
         if isinstance(payload, dict) and "metrics" in payload and "results" in payload:
             runs.append(payload)
     return runs
+
+
+@router.get("/groups")
+async def my_groups(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[dict[str, Any]]:
+    """Return group tables hosted or joined by the signed-in user (newest first)."""
+    return await list_user_groups(db, current_user.id)
 
 
 @router.post("/groups", status_code=status.HTTP_201_CREATED)
