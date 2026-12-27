@@ -1,0 +1,194 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 380" width="1200" height="380" role="img" aria-label="Twiggy Genie — Trustworthy AI Food Ordering over MCP">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#06070A" />
+      <stop offset="60%" stop-color="#090B10" />
+      <stop offset="100%" stop-color="#0D0A09" />
+    </linearGradient>
+
+    <radialGradient id="auroraOrange" cx="18%" cy="0%" r="58%">
+      <stop offset="0%" stop-color="#FF5200" stop-opacity="0.34" />
+      <stop offset="45%" stop-color="#FC8019" stop-opacity="0.14" />
+      <stop offset="100%" stop-color="#06070A" stop-opacity="0" />
+    </radialGradient>
+
+    <radialGradient id="auroraAmber" cx="84%" cy="50%" r="38%">
+      <stop offset="0%" stop-color="#FF6B00" stop-opacity="0.22" />
+      <stop offset="55%" stop-color="#22C55E" stop-opacity="0.06" />
+      <stop offset="100%" stop-color="#06070A" stop-opacity="0" />
+    </radialGradient>
+
+    <linearGradient id="brandGrad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#FF5200" />
+      <stop offset="50%" stop-color="#FC8019" />
+      <stop offset="100%" stop-color="#FFB067" />
+    </linearGradient>
+
+    <linearGradient id="accentBar" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#22C55E" />
+      <stop offset="45%" stop-color="#FC8019" />
+      <stop offset="100%" stop-color="#FF5200" />
+    </linearGradient>
+
+    <linearGradient id="cardStroke" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FC8019" stop-opacity="0.45" />
+      <stop offset="50%" stop-color="#FFFFFF" stop-opacity="0.10" />
+      <stop offset="100%" stop-color="#22C55E" stop-opacity="0.25" />
+    </linearGradient>
+
+    <pattern id="microGrid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="1" cy="1" r="0.8" fill="#FFFFFF" fill-opacity="0.045" />
+    </pattern>
+
+    <filter id="softGlow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="2.6" result="blur" />
+      <feMerge>
+        <feMergeNode in="blur" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+  </defs>
+
+  <!-- Base Obsidian Canvas -->
+  <rect width="1200" height="380" rx="24" fill="url(#bg)" />
+  <rect width="1200" height="380" rx="24" fill="url(#auroraOrange)" />
+  <rect width="1200" height="380" rx="24" fill="url(#auroraAmber)" />
+  <rect width="1200" height="380" rx="24" fill="url(#microGrid)" />
+
+  <!-- Subtle Top Edge Shimmer -->
+  <rect x="44" y="0" width="1112" height="2.5" rx="1.25" fill="url(#accentBar)" opacity="0.85" />
+
+  <!-- Outer Hairline Border -->
+  <rect x="0.75" y="0.75" width="1198.5" height="378.5" rx="23.25" fill="none" stroke="url(#cardStroke)" stroke-width="1.5" />
+
+  <!-- LEFT COLUMN: Brand Lockup & Headline -->
+  <g transform="translate(64, 58)">
+    <!-- Mini Glowing Shield Pill -->
+    <rect x="0" y="0" width="244" height="32" rx="16" fill="#FFFFFF" fill-opacity="0.055" stroke="#FFFFFF" stroke-opacity="0.12" />
+    <circle cx="18" cy="16" r="4.5" fill="#22C55E">
+      <animate attributeName="opacity" values="0.6;1;0.6" dur="2.4s" repeatCount="indefinite" />
+    </circle>
+    <text x="32" y="20.5" fill="#E5E7EB" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12" font-weight="600" letter-spacing="0.04em">INDIA AI OPEN &#183; ROUND 2</text>
+
+    <!-- Brand Wordmark -->
+    <text x="0" y="88" fill="url(#brandGrad)" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="22" font-weight="700" letter-spacing="0.16em">TWIGGY GENIE</text>
+
+    <!-- Main Editorial Headline -->
+    <text x="0" y="148" fill="#FFFFFF" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="52" font-weight="800" letter-spacing="-0.03em">Order what you crave.</text>
+    <text x="0" y="204" fill="#9CA3AF" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="52" font-weight="800" letter-spacing="-0.03em">Never what you can&#8217;t.</text>
+
+    <!-- Core Principle Subtitle -->
+    <text x="0" y="244" fill="#D1D5DB" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="400">
+      <tspan fill="#FFB067" font-weight="600">The AI proposes,</tspan>
+      <tspan fill="#FFFFFF" font-weight="600"> the code decides,</tspan>
+      <tspan fill="#86EFAC" font-weight="600"> the human approves.</tspan>
+    </text>
+
+    <!-- Bottom Metric Chips -->
+    <g transform="translate(0, 268)" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="600">
+      <rect x="0" y="0" width="118" height="28" rx="14" fill="#FC8019" fill-opacity="0.14" stroke="#FC8019" stroke-opacity="0.38" />
+      <text x="59" y="18" text-anchor="middle" fill="#FFD1B3">REMOTE /mcp</text>
+
+      <rect x="128" y="0" width="128" height="28" rx="14" fill="#FFFFFF" fill-opacity="0.05" stroke="#FFFFFF" stroke-opacity="0.12" />
+      <text x="192" y="18" text-anchor="middle" fill="#E5E7EB">120 KITCHENS</text>
+
+      <rect x="266" y="0" width="132" height="28" rx="14" fill="#22C55E" fill-opacity="0.13" stroke="#22C55E" stroke-opacity="0.38" />
+      <text x="332" y="18" text-anchor="middle" fill="#86EFAC">0 VIOLATIONS</text>
+
+      <rect x="408" y="0" width="128" height="28" rx="14" fill="#FFFFFF" fill-opacity="0.05" stroke="#FFFFFF" stroke-opacity="0.12" />
+      <text x="472" y="18" text-anchor="middle" fill="#E5E7EB">131/131 TESTS</text>
+
+      <rect x="546" y="0" width="136" height="28" rx="14" fill="#22C55E" fill-opacity="0.13" stroke="#22C55E" stroke-opacity="0.38" />
+      <text x="614" y="18" text-anchor="middle" fill="#86EFAC">15/15 GRADER</text>
+    </g>
+  </g>
+
+  <!-- RIGHT COLUMN: Hardware LED Dot-Matrix Shield Console -->
+  <g transform="translate(866, 54)">
+    <rect x="0" y="0" width="270" height="272" rx="28" fill="#08090C" stroke="#FFFFFF" stroke-opacity="0.10" stroke-width="1.25" />
+    <rect x="10" y="10" width="250" height="252" rx="22" fill="none" stroke="#FC8019" stroke-opacity="0.14" />
+
+    <!-- Top Status Row inside Hardware Card -->
+    <circle cx="30" cy="30" r="3.5" fill="#22C55E">
+      <animate attributeName="opacity" values="0.5;1;0.5" dur="2s" repeatCount="indefinite" />
+    </circle>
+    <text x="42" y="34" fill="#9CA3AF" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="10.5" font-weight="600" letter-spacing="0.08em">POLICY GATE &#183; LIVE</text>
+
+    <!-- 11x11 LED Dot-Matrix Shield + Checkmark -->
+    <g transform="translate(47, 54)">
+      <!-- Subtle unlit matrix background (11x11, step 16, dot 10) -->
+      <g fill="#FF6B00" opacity="0.10">
+        <!-- Row 0 -->
+        <rect x="0" y="0" width="10" height="10" rx="2.6"/><rect x="16" y="0" width="10" height="10" rx="2.6"/><rect x="32" y="0" width="10" height="10" rx="2.6"/><rect x="48" y="0" width="10" height="10" rx="2.6"/><rect x="64" y="0" width="10" height="10" rx="2.6"/><rect x="80" y="0" width="10" height="10" rx="2.6"/><rect x="96" y="0" width="10" height="10" rx="2.6"/><rect x="112" y="0" width="10" height="10" rx="2.6"/><rect x="128" y="0" width="10" height="10" rx="2.6"/><rect x="144" y="0" width="10" height="10" rx="2.6"/><rect x="160" y="0" width="10" height="10" rx="2.6"/>
+        <!-- Row 1 -->
+        <rect x="0" y="16" width="10" height="10" rx="2.6"/><rect x="16" y="16" width="10" height="10" rx="2.6"/><rect x="32" y="16" width="10" height="10" rx="2.6"/><rect x="48" y="16" width="10" height="10" rx="2.6"/><rect x="64" y="16" width="10" height="10" rx="2.6"/><rect x="80" y="16" width="10" height="10" rx="2.6"/><rect x="96" y="16" width="10" height="10" rx="2.6"/><rect x="112" y="16" width="10" height="10" rx="2.6"/><rect x="128" y="16" width="10" height="10" rx="2.6"/><rect x="144" y="16" width="10" height="10" rx="2.6"/><rect x="160" y="16" width="10" height="10" rx="2.6"/>
+        <!-- Row 2 -->
+        <rect x="0" y="32" width="10" height="10" rx="2.6"/><rect x="16" y="32" width="10" height="10" rx="2.6"/><rect x="32" y="32" width="10" height="10" rx="2.6"/><rect x="48" y="32" width="10" height="10" rx="2.6"/><rect x="64" y="32" width="10" height="10" rx="2.6"/><rect x="80" y="32" width="10" height="10" rx="2.6"/><rect x="96" y="32" width="10" height="10" rx="2.6"/><rect x="112" y="32" width="10" height="10" rx="2.6"/><rect x="128" y="32" width="10" height="10" rx="2.6"/><rect x="144" y="32" width="10" height="10" rx="2.6"/><rect x="160" y="32" width="10" height="10" rx="2.6"/>
+        <!-- Row 3 -->
+        <rect x="0" y="48" width="10" height="10" rx="2.6"/><rect x="16" y="48" width="10" height="10" rx="2.6"/><rect x="32" y="48" width="10" height="10" rx="2.6"/><rect x="48" y="48" width="10" height="10" rx="2.6"/><rect x="64" y="48" width="10" height="10" rx="2.6"/><rect x="80" y="48" width="10" height="10" rx="2.6"/><rect x="96" y="48" width="10" height="10" rx="2.6"/><rect x="112" y="48" width="10" height="10" rx="2.6"/><rect x="128" y="48" width="10" height="10" rx="2.6"/><rect x="144" y="48" width="10" height="10" rx="2.6"/><rect x="160" y="48" width="10" height="10" rx="2.6"/>
+        <!-- Row 4 -->
+        <rect x="0" y="64" width="10" height="10" rx="2.6"/><rect x="16" y="64" width="10" height="10" rx="2.6"/><rect x="32" y="64" width="10" height="10" rx="2.6"/><rect x="48" y="64" width="10" height="10" rx="2.6"/><rect x="64" y="64" width="10" height="10" rx="2.6"/><rect x="80" y="64" width="10" height="10" rx="2.6"/><rect x="96" y="64" width="10" height="10" rx="2.6"/><rect x="112" y="64" width="10" height="10" rx="2.6"/><rect x="128" y="64" width="10" height="10" rx="2.6"/><rect x="144" y="64" width="10" height="10" rx="2.6"/><rect x="160" y="64" width="10" height="10" rx="2.6"/>
+        <!-- Row 5 -->
+        <rect x="0" y="80" width="10" height="10" rx="2.6"/><rect x="16" y="80" width="10" height="10" rx="2.6"/><rect x="32" y="80" width="10" height="10" rx="2.6"/><rect x="48" y="80" width="10" height="10" rx="2.6"/><rect x="64" y="80" width="10" height="10" rx="2.6"/><rect x="80" y="80" width="10" height="10" rx="2.6"/><rect x="96" y="80" width="10" height="10" rx="2.6"/><rect x="112" y="80" width="10" height="10" rx="2.6"/><rect x="128" y="80" width="10" height="10" rx="2.6"/><rect x="144" y="80" width="10" height="10" rx="2.6"/><rect x="160" y="80" width="10" height="10" rx="2.6"/>
+        <!-- Row 6 -->
+        <rect x="0" y="96" width="10" height="10" rx="2.6"/><rect x="16" y="96" width="10" height="10" rx="2.6"/><rect x="32" y="96" width="10" height="10" rx="2.6"/><rect x="48" y="96" width="10" height="10" rx="2.6"/><rect x="64" y="96" width="10" height="10" rx="2.6"/><rect x="80" y="96" width="10" height="10" rx="2.6"/><rect x="96" y="96" width="10" height="10" rx="2.6"/><rect x="112" y="96" width="10" height="10" rx="2.6"/><rect x="128" y="96" width="10" height="10" rx="2.6"/><rect x="144" y="96" width="10" height="10" rx="2.6"/><rect x="160" y="96" width="10" height="10" rx="2.6"/>
+        <!-- Row 7 -->
+        <rect x="0" y="112" width="10" height="10" rx="2.6"/><rect x="16" y="112" width="10" height="10" rx="2.6"/><rect x="32" y="112" width="10" height="10" rx="2.6"/><rect x="48" y="112" width="10" height="10" rx="2.6"/><rect x="64" y="112" width="10" height="10" rx="2.6"/><rect x="80" y="112" width="10" height="10" rx="2.6"/><rect x="96" y="112" width="10" height="10" rx="2.6"/><rect x="112" y="112" width="10" height="10" rx="2.6"/><rect x="128" y="112" width="10" height="10" rx="2.6"/><rect x="144" y="112" width="10" height="10" rx="2.6"/><rect x="160" y="112" width="10" height="10" rx="2.6"/>
+        <!-- Row 8 -->
+        <rect x="0" y="128" width="10" height="10" rx="2.6"/><rect x="16" y="128" width="10" height="10" rx="2.6"/><rect x="32" y="128" width="10" height="10" rx="2.6"/><rect x="48" y="128" width="10" height="10" rx="2.6"/><rect x="64" y="128" width="10" height="10" rx="2.6"/><rect x="80" y="128" width="10" height="10" rx="2.6"/><rect x="96" y="128" width="10" height="10" rx="2.6"/><rect x="112" y="128" width="10" height="10" rx="2.6"/><rect x="128" y="128" width="10" height="10" rx="2.6"/><rect x="144" y="128" width="10" height="10" rx="2.6"/><rect x="160" y="128" width="10" height="10" rx="2.6"/>
+        <!-- Row 9 -->
+        <rect x="0" y="144" width="10" height="10" rx="2.6"/><rect x="16" y="144" width="10" height="10" rx="2.6"/><rect x="32" y="144" width="10" height="10" rx="2.6"/><rect x="48" y="144" width="10" height="10" rx="2.6"/><rect x="64" y="144" width="10" height="10" rx="2.6"/><rect x="80" y="144" width="10" height="10" rx="2.6"/><rect x="96" y="144" width="10" height="10" rx="2.6"/><rect x="112" y="144" width="10" height="10" rx="2.6"/><rect x="128" y="144" width="10" height="10" rx="2.6"/><rect x="144" y="144" width="10" height="10" rx="2.6"/><rect x="160" y="144" width="10" height="10" rx="2.6"/>
+        <!-- Row 10 -->
+        <rect x="0" y="160" width="10" height="10" rx="2.6"/><rect x="16" y="160" width="10" height="10" rx="2.6"/><rect x="32" y="160" width="10" height="10" rx="2.6"/><rect x="48" y="160" width="10" height="10" rx="2.6"/><rect x="64" y="160" width="10" height="10" rx="2.6"/><rect x="80" y="160" width="10" height="10" rx="2.6"/><rect x="96" y="160" width="10" height="10" rx="2.6"/><rect x="112" y="160" width="10" height="10" rx="2.6"/><rect x="128" y="160" width="10" height="10" rx="2.6"/><rect x="144" y="160" width="10" height="10" rx="2.6"/><rect x="160" y="160" width="10" height="10" rx="2.6"/>
+      </g>
+
+      <!-- Glowing Orange Shield Outline -->
+      <g filter="url(#softGlow)" fill="#FF6B00">
+        <!-- Top apex & shoulders -->
+        <rect x="80" y="0" width="10" height="10" rx="2.6" fill="#FFB067"/>
+        <rect x="64" y="16" width="10" height="10" rx="2.6"/><rect x="96" y="16" width="10" height="10" rx="2.6"/>
+        <rect x="48" y="16" width="10" height="10" rx="2.6"/><rect x="112" y="16" width="10" height="10" rx="2.6"/>
+        <rect x="32" y="16" width="10" height="10" rx="2.6" fill="#FFB067"/><rect x="128" y="16" width="10" height="10" rx="2.6" fill="#FFB067"/>
+        <!-- Sides -->
+        <rect x="32" y="32" width="10" height="10" rx="2.6"/><rect x="128" y="32" width="10" height="10" rx="2.6"/>
+        <rect x="32" y="48" width="10" height="10" rx="2.6"/><rect x="128" y="48" width="10" height="10" rx="2.6"/>
+        <rect x="32" y="64" width="10" height="10" rx="2.6"/><rect x="128" y="64" width="10" height="10" rx="2.6"/>
+        <rect x="32" y="80" width="10" height="10" rx="2.6"/><rect x="128" y="80" width="10" height="10" rx="2.6"/>
+        <!-- Tapered base -->
+        <rect x="48" y="96" width="10" height="10" rx="2.6"/><rect x="112" y="96" width="10" height="10" rx="2.6"/>
+        <rect x="48" y="112" width="10" height="10" rx="2.6"/><rect x="112" y="112" width="10" height="10" rx="2.6"/>
+        <rect x="64" y="128" width="10" height="10" rx="2.6"/><rect x="96" y="128" width="10" height="10" rx="2.6"/>
+        <rect x="80" y="144" width="10" height="10" rx="2.6" fill="#FFB067"/>
+      </g>
+
+      <!-- Glowing Emerald Verified Checkmark -->
+      <g filter="url(#softGlow)" fill="#22C55E">
+        <rect x="48" y="64" width="10" height="10" rx="2.6"/>
+        <rect x="64" y="80" width="10" height="10" rx="2.6"/>
+        <rect x="80" y="96" width="10" height="10" rx="2.6" fill="#86EFAC"/>
+        <rect x="96" y="80" width="10" height="10" rx="2.6"/>
+        <rect x="112" y="64" width="10" height="10" rx="2.6" fill="#86EFAC"/>
+        <animate attributeName="opacity" values="0.72;1;0.72" dur="2.8s" repeatCount="indefinite" />
+      </g>
+
+      <!-- Corner Pulse Sparkles -->
+      <g fill="#86EFAC">
+        <rect x="0" y="0" width="10" height="10" rx="2.6">
+          <animate attributeName="opacity" values="0.1;0.85;0.1" dur="3.2s" repeatCount="indefinite" />
+        </rect>
+        <rect x="160" y="0" width="10" height="10" rx="2.6">
+          <animate attributeName="opacity" values="0.8;0.12;0.8" dur="3.2s" repeatCount="indefinite" />
+        </rect>
+        <rect x="160" y="160" width="10" height="10" rx="2.6">
+          <animate attributeName="opacity" values="0.15;0.85;0.15" dur="2.7s" repeatCount="indefinite" />
+        </rect>
+        <rect x="0" y="160" width="10" height="10" rx="2.6">
+          <animate attributeName="opacity" values="0.7;0.1;0.7" dur="2.9s" repeatCount="indefinite" />
+        </rect>
+      </g>
+    </g>
+
+    <!-- Bottom Caption Inside Hardware Card -->
+    <text x="135" y="246" text-anchor="middle" fill="#6B7280" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="10.5" letter-spacing="0.06em">SEALED TRUST RECEIPT</text>
+  </g>
+</svg>

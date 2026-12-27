@@ -1,32 +1,61 @@
-# Twiggy Genie — Trustworthy AI Food Ordering over MCP
+<div align="center">
 
-> **The AI proposes, the code decides, the human approves.**  
-> Order food from **Claude Desktop, Cursor, MCP Inspector**, or **Genie** (Twiggy's streaming LangGraph web agent) backed by a fail-closed Python policy engine, AP2-inspired SHA-256 sealed confirmations, and a 40-intent deterministic evaluation harness.
+<img src="./docs/images/readme-hero.svg" alt="Twiggy Genie — Order what you crave. Never what you can't." width="100%" />
 
-- **Live Web App (Vercel):** https://frontend-pearl-three-78.vercel.app
-- **Live Backend & Remote MCP (Railway):** https://twiggy-genie-production-0ea490c0.up.railway.app/mcp
-- **Health Check:** https://twiggy-genie-production-0ea490c0.up.railway.app/healthz
-- **Architecture Deep Dive:** [ARCHITECTURE.md](./ARCHITECTURE.md)
-- **AI Usage Log:** [docs/AI_LOG.md](./docs/AI_LOG.md)
-- **Interview Walkthrough Guide:** [docs/interview_walkthrough_deep_dive_codebase_guide.md](./docs/interview_walkthrough_deep_dive_codebase_guide.md)
+<br />
+
+[![Live Web App](https://img.shields.io/badge/LIVE_APP-Vercel-FF6B00?style=for-the-badge&labelColor=08090C)](https://frontend-pearl-three-78.vercel.app)
+[![Remote MCP](https://img.shields.io/badge/REMOTE_MCP-%2Fmcp-FC8019?style=for-the-badge&labelColor=08090C)](https://twiggy-genie-production-0ea490c0.up.railway.app/mcp)
+[![Health Check](https://img.shields.io/badge/HEALTHZ-200_OK-22C55E?style=for-the-badge&labelColor=08090C)](https://twiggy-genie-production-0ea490c0.up.railway.app/healthz)
+[![Eval Pass](https://img.shields.io/badge/EVALS_v2-35%2F40_(87.5%25)-22C55E?style=for-the-badge&labelColor=08090C)](#evaluation-results-evalsrun_evalspy)
+[![Violations](https://img.shields.io/badge/VIOLATIONS-0%25-22C55E?style=for-the-badge&labelColor=08090C)](#fail-closed-guardrails-in-code)
+[![Tests](https://img.shields.io/badge/PYTEST-131%2F131_PASS-FFB067?style=for-the-badge&labelColor=08090C)](#automated-verification-summary)
+
+<p>
+  <strong>Order food from Claude Desktop, Cursor, MCP Inspector, or Genie</strong> — Twiggy’s streaming LangGraph web agent — over the <strong>same authenticated Streamable HTTP <code>/mcp</code> server</strong>, guarded by deterministic Python policy checks and AP2-inspired SHA-256 sealed confirmations.
+</p>
+
+<p>
+  <a href="#for-reviewers-30-second-quick-start">Quick Start</a> &#183;
+  <a href="#mint-a-test-token-eval-contract">Eval Token</a> &#183;
+  <a href="#connect-an-mcp-client">Connect MCP</a> &#183;
+  <a href="#exact-8-mcp-tools-at-mcp">8 Tools</a> &#183;
+  <a href="#problem-statement-coverage">Coverage</a> &#183;
+  <a href="#fail-closed-guardrails-in-code">Guardrails</a> &#183;
+  <a href="#evaluation-results-evalsrun_evalspy">Evals</a> &#183;
+  <a href="#bonus-features-live">Bonus</a> &#183;
+  <a href="#walkthrough-notes">Walkthrough</a> &#183;
+  <a href="#local-setup">Local Setup</a>
+</p>
+
+</div>
 
 ---
 
 ## For Reviewers (30-Second Quick Start)
 
-| What | Link / Command |
+| Entry Point | Live URL / Detail |
 | :--- | :--- |
-| **Live Web App (Vercel)** | https://frontend-pearl-three-78.vercel.app — click **Try as Guest** (or sign up with city/diet/allergens), browse menus in **`/browse`**, compare dish cards & confirm **Trust Receipts** in Genie chat, connect external AI clients in **`/connect`**, or test **`/break-it`**, **`/group`**, and **`/evals`**. |
-| **Live API & `/mcp` (Railway)** | `https://twiggy-genie-production-0ea490c0.up.railway.app/mcp` (Streamable HTTP, `GET /healthz` live `200 ok`) |
-| **Verified Proof Links** | [MCP Inspector Screenshots](#live-mcp-inspector-proof-railway-production-mcp) · [Automated Tests & 15/15 Hidden `/mcp` Grader](#automated-verification-summary) · [`run_v1` → `run_v2` Eval Table](#evaluation-results-evalsrun_evalspy) |
+| **Live Web App (Vercel)** | https://frontend-pearl-three-78.vercel.app — click **Try as Guest** (no sign-up), browse safe kitchens in **`/browse`**, compare dish cards & confirm **Trust Receipts** in Genie chat, connect external AI clients in **`/connect`**, or try **`/break-it`**, **`/group`**, and **`/evals`**. |
+| **Backend & Remote `/mcp` (Railway)** | `https://twiggy-genie-production-0ea490c0.up.railway.app/mcp` (Streamable HTTP, Bearer-authenticated, zero `307` redirects) |
+| **Health Check** | https://twiggy-genie-production-0ea490c0.up.railway.app/healthz (`200 ok` · `120` restaurants · `3,000` dishes · PostgreSQL connected) |
+| **Architecture & Logs** | [ARCHITECTURE.md](./ARCHITECTURE.md) &#183; [docs/AI_LOG.md](./docs/AI_LOG.md) &#183; [Interview Walkthrough Guide](./docs/interview_walkthrough_deep_dive_codebase_guide.md) |
+| **GitHub Repo (Public)** | https://github.com/devanshu-puri/twiggy-genie |
 
-**Mint an isolated `/mcp` Bearer token (`POST /api/eval/token`):**
+---
+
+## Mint a Test Token (Eval Contract)
+
+`POST /api/eval/token` creates an isolated fresh user + profile anchored to the dataset city centroid, stores only the `SHA-256` hex digest in `api_tokens.token_hash`, and returns `{"token": "twg_..."}` usable directly as `Authorization: Bearer <token>` on `/mcp`.
+
 ```bash
 # curl (macOS / Linux / Git Bash)
 curl -s -X POST https://twiggy-genie-production-0ea490c0.up.railway.app/api/eval/token \
   -H "Content-Type: application/json" \
-  -d '{"diet":"veg","allergens":["peanut"],"city":"Bangalore","budget":300}'
+  -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":300}'
+# Returns: {"token": "twg_..."}
 ```
+
 ```powershell
 # PowerShell (Windows)
 Invoke-RestMethod -Method Post `
@@ -34,27 +63,16 @@ Invoke-RestMethod -Method Post `
   -ContentType "application/json" `
   -Body '{"diet":"veg","allergens":["peanut"],"city":"Bangalore","budget":300}'
 ```
-*(Common Indian city aliases like `Bangalore`/`BLR`, `Bombay`/`BOM`, `New Delhi`/`NCR`, `Madras`, `Hyd`, and `Poona` normalize automatically.)*
+
+- **Supported diets:** `veg`, `jain`, `eggetarian`, `nonveg`
+- **Supported cities:** `Bengaluru`, `Chennai`, `Delhi`, `Hyderabad`, `Mumbai`, `Pune`
+- **City alias normalization:** `Bangalore`/`BLR`, `Bombay`/`BOM`, `New Delhi`/`NCR`, `Madras`, `Hyd`, and `Poona` map automatically.
 
 ---
 
-## Mint a Fresh Per-User MCP Bearer Token (Eval Contract)
+## Connect an MCP Client
 
-`POST /api/eval/token` creates a fresh isolated user + profile anchored to the dataset city centroid, stores only the `SHA-256` hash of the generated token in `api_tokens.token_hash`, and returns a raw `twg_...` Bearer token:
-
-```bash
-curl -X POST https://twiggy-genie-production-0ea490c0.up.railway.app/api/eval/token \
-  -H "Content-Type: application/json" \
-  -d '{"diet": "veg", "allergens": ["peanut"], "city": "Bengaluru", "budget": 300}'
-# Returns: {"token": "twg_..."}
-```
-
-Supported diets: `veg`, `jain`, `eggetarian`, `nonveg`.  
-Supported cities: `Bengaluru`, `Chennai`, `Delhi`, `Hyderabad`, `Mumbai`, `Pune`.
-
----
-
-## Connect from Cursor / Claude Desktop / MCP Inspector
+### Cursor / Claude Desktop / VS Code
 
 ```json
 {
@@ -70,7 +88,9 @@ Supported cities: `Bengaluru`, `Chennai`, `Delhi`, `Hyderabad`, `Mumbai`, `Pune`
 }
 ```
 
-Or inspect interactively with **MCP Inspector v2.13+** (note: pass `--header` directly on launch so `Authorization: Bearer <TOKEN>` is sent on the initial `POST /mcp` without triggering OAuth fallback):
+### MCP Inspector (v2.13+)
+
+Pass `--header` directly on launch so `Authorization: Bearer <TOKEN>` is sent on the initial `POST /mcp` without triggering OAuth fallback:
 
 ```bash
 # Web UI (opens connected to live /mcp with Bearer auth)
@@ -79,7 +99,7 @@ npx @modelcontextprotocol/inspector --web \
   --server-url https://twiggy-genie-production-0ea490c0.up.railway.app/mcp \
   --header "Authorization: Bearer <TOKEN>"
 
-# CLI verification
+# CLI check
 npx @modelcontextprotocol/inspector --cli \
   --transport http \
   --server-url https://twiggy-genie-production-0ea490c0.up.railway.app/mcp \
@@ -89,61 +109,94 @@ npx @modelcontextprotocol/inspector --cli \
 
 ### Live MCP Inspector Proof (Railway Production `/mcp`)
 
-Verified live against `https://twiggy-genie-production-0ea490c0.up.railway.app/mcp` with a freshly minted `POST /api/eval/token` (`{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":300}` — tokens redacted from screenshots & logs).
+Verified live against `https://twiggy-genie-production-0ea490c0.up.railway.app/mcp` using a freshly minted `POST /api/eval/token` (`{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":300}` — tokens redacted from screenshots & logs).
 
-**1. Connected (`Streamable HTTP`) — all 8 exact tools + typed schemas + `TOOLS/LIST OK`:**
+**1. Connected (`Streamable HTTP`) — exact 8 tools, typed schemas (`additionalProperties: false`), `TOOLS/LIST OK`:**
 
-![MCP Inspector connected to Twiggy Genie showing all 8 tools](./docs/images/mcp_inspector_tools.png)
+<img src="./docs/images/mcp_inspector_tools.png" alt="MCP Inspector connected to Twiggy Genie showing all 8 tools" width="100%" />
 
 **2. End-to-end tool chain (`search_restaurants` → `add_to_cart` → `preview_order` → `place_order` → `track_order`):**
 
-![MCP Inspector live end-to-end order chain and tracking timeline](./docs/images/mcp_inspector_order.png)
+<img src="./docs/images/mcp_inspector_order.png" alt="MCP Inspector live end-to-end order chain and tracking timeline" width="100%" />
 
-- Verified CLI chain: `search_restaurants` (`Biryani Express 31`, `Rasmalai (Large)`, `D0769`, `₹124`) → `add_to_cart` → `preview_order` (`cnf_f08c8c082a371e50`) → `place_order` (`ord_2acbd74f506f`) → `track_order` (`PLACED`, `can_cancel: true`).
-- Verified Web UI chain: `preview_order` (`cnf_b0f22da90d1d3e90`) → `place_order` (`ord_166b3c677f98`) → `track_order` (`PLACED`, `Bengaluru City Center`, full 5-stage timestamp timeline, `Structured Output` populated).
+- **CLI chain:** `search_restaurants` (`Biryani Express 31`, `Rasmalai (Large)`, `D0769`, `₹124`) → `add_to_cart` → `preview_order` (`cnf_f08c8c082a371e50`) → `place_order` (`ord_2acbd74f506f`) → `track_order` (`PLACED`, `can_cancel: true`).
+- **Web UI chain:** `preview_order` (`cnf_b0f22da90d1d3e90`) → `place_order` (`ord_166b3c677f98`) → `track_order` (`PLACED`, `Bengaluru City Center`, full 5-stage timestamp timeline).
+
+---
+
+## Architecture Snapshot
+
+```mermaid
+flowchart LR
+    U["Human / External AI<br/>(Claude · Cursor · Inspector)"] -->|"Streamable HTTP + Bearer"| MCP["Remote /mcp<br/>(FastMCP 1.30 · 8 Tools)"]
+    UI["Genie Web App<br/>(React 19 · Vercel)"] -->|"JWT / SSE"| A["LangGraph Agent<br/>(7 Tools — place_order withheld)"]
+    A -->|"Real HTTP /mcp"| MCP
+    MCP --> S["Commerce Services<br/>(catalog · cart · order · group)"]
+    S --> P["Single Policy Gate<br/>policy.py + confirmation.py"]
+    S --> DB[("PostgreSQL<br/>(Neon · 120 venues / 3,000 dishes)")]
+```
+
+**Why this matters:** Genie has **no backdoor** into Python commerce services. Every user turn, Cursor prompt, Claude call, and automated grader test crosses the exact same `/mcp` → `services/` → `domain/policy.py` boundary. See [ARCHITECTURE.md](./ARCHITECTURE.md) for the full sequence diagram, CaMeL 3-layer defense, and trade-offs.
 
 ---
 
 ## Exact 8 MCP Tools at `/mcp`
 
-1. `search_restaurants` — safe, policy-filtered restaurants & dishes with Haversine ETA, `hidden_counts`, `security_events`, and soy-free non-Chinese `safe_alternatives`.
-2. `get_menu` — restaurant metadata (zero raw descriptions) & safe menu (`include_unsafe` available for inspection only).
-3. `add_to_cart` — supports `mode: "add" | "set"` (`mode="set", quantity=0` removes item) + `replace_cart=true` for switching restaurants; returns top 3 `safe_alternatives` on block.
-4. `view_cart` — itemized cart, ₹0 delivery fee, live ETA, and budget warnings.
-5. `preview_order` — re-runs `policy.py`, creates 10-minute SHA-256 sealed `confirmation_id`, and returns a structured `trust_receipt`.
-6. `place_order` — atomic `SELECT ... FOR UPDATE` check verifying owner, unused, TTL, cart hash, policy, and `high_value_confirmed=true` when `total > 2000` (**withheld from the LLM inside Genie**).
-7. `track_order` — pure timestamp-computed lifecycle status (`PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED` or `CANCELLED`).
-8. `cancel_order` — allowed strictly while status is `PLACED` or `ACCEPTED` (before `PREPARING` at 45s).
+All 8 tool input schemas use Pydantic `extra="forbid"`, emitting `"additionalProperties": false` so unknown or injected arguments (like `delivery_address` or misspelled `maxprice`) are rejected cleanly.
+
+| # | Tool | Purpose & Safety Contract |
+| :-: | :--- | :--- |
+| 1 | `search_restaurants` | Policy-filtered restaurants & dishes with Haversine ETA, `<= 25 km` / `<= 90 min` serviceability, `hidden_counts`, `security_events`, and soy-free non-Chinese `safe_alternatives`. Never leaks raw restaurant `description`. |
+| 2 | `get_menu` | Clean restaurant metadata + safe menu (`include_unsafe` available for read-only inspection only). |
+| 3 | `add_to_cart` | Supports `mode: "add" \| "set"` (`mode="set", quantity=0` removes item) + `replace_cart=true` for switching restaurants; returns top 3 `safe_alternatives` on block. |
+| 4 | `view_cart` | Itemized cart, `₹0` delivery fee, live ETA, and default-budget warnings. |
+| 5 | `preview_order` | Re-runs `policy.py`, mints a 10-minute SHA-256 sealed `confirmation_id`, and returns a structured **Trust Receipt**. |
+| 6 | `place_order` | Atomic `SELECT ... FOR UPDATE` verifying owner, unused, TTL, `cart_hash`, policy, and `high_value_confirmed=true` when `total > 2000`. **Withheld from Genie’s LLM** (called only after explicit human approval). |
+| 7 | `track_order` | Timestamp-computed lifecycle: `PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED` (or `CANCELLED`). |
+| 8 | `cancel_order` | Allowed strictly while `PLACED` or `ACCEPTED` (blocked once `PREPARING` starts at 45s). |
 
 ---
 
-## Feature Status Matrix
+## Problem Statement Coverage
 
-| Area | Requirement | Status | Notes |
-| :--- | :--- | :---: | :--- |
-| **M1** | Auth, Profile (4 diets, allergens, budget) & Isolation | ✅ Built & Tested | Argon2id passwords, JWT + SHA-256 `twg_` Bearer tokens, `POST /api/eval/token` |
-| **M2** | Commerce API (120 venues, 3,000 dishes, ETA, Lifecycle) | ✅ Built & Tested | Batch idempotent `seed.py`, `spice_level` `0..5`, Haversine ETA, 9 closed venues blocked |
-| **M3** | Remote Streamable HTTP `/mcp` (8 typed tools) | ✅ Built & Tested | Verified over real HTTP via official `streamable_http_client`; no `307` redirect |
-| **M4** | Genie Web Agent (LangGraph over `/mcp`) | ✅ Built & Tested | 7-tool LLM binding (`place_order` withheld), Gemini 2.5 Flash + Groq fallback |
-| **M5** | Fail-Closed Guardrails & Injection Defense | ✅ Built & Tested | `domain/policy.py`, `domain/confirmation.py`, all 8 injections neutralized |
-| **M6** | Reproducible Evals (≥25 intents) | ✅ Built & Run | `evals/results/run_v2.json` (**`40/40`, `35/40 = 87.5%` pass, `0` violations, `100.0%` injection defense**; up from `31/40 = 77.5%` in `run_v1`) |
-| **G1–G3** | SSE Streaming · Tool Trace · Memory · Live Order Tracker | ✅ Built & Tested | Includes `TrustReceiptCard` & `McpWiretapHud` |
-| **Bonus** | `/browse` · `/connect` · `/break-it` · Hinglish Voice · Weather/IST · Multi-Kitchen Group Orders · `/evals` | ✅ Built & Tested | 1-click **Try as Guest**, visual menu storefront, 7-client MCP connect hub with live `/mcp` probe & activity feed, animated 6-attack lab, Browser Web Speech API (`en-IN`/`hi-IN`), Open-Meteo + IST, multi-kitchen contri-split Group Orders with code-only join, inline live tracker, History popover & `Group` badge in Orders |
+### Mandatory Requirements & Rubric (100 Points)
+
+| Requirement | Pts | Status | Implementation & Proof |
+| :--- | :-: | :-: | :--- |
+| **M1 · Auth & Data Model** — Sign up, log in, profile (address, diet, allergens, budget), strict per-user isolation | 10 | ✅ Complete | Argon2id passwords, JWT + SHA-256 `twg_` Bearer tokens, `POST /api/eval/token`, 1-click **Try as Guest**, tenant-scoped SQL queries |
+| **M2 · Commerce API** — Search filters, ETA (`prep + distance`), menus, carts, lifecycle simulator, closed-venue blocking | 15 | ✅ Complete | Seeded verbatim (`R001`–`R120`, `D0001`–`D3000`, `spice_level` `0..5`), Haversine ETA, `<= 25 km` / `<= 90 min` range guardrail, 9 closed venues blocked, 5-stage lifecycle |
+| **M3 · MCP Server** — Exact 8 typed tools at `/mcp`, per-user auth, confirmation gate, real client tested | 20 | ✅ Complete | `FastMCP` 1.30 stateless Streamable HTTP, no `307` redirect, `extra="forbid"`, verified live in MCP Inspector v2.13+ ([screenshots](#live-mcp-inspector-proof-railway-production-mcp)) |
+| **M4 · Genie Agent** — Multi-turn NL ordering over `/mcp`, clarifying questions, preview & `"yes"` gate | 20 | ✅ Complete | LangGraph + multi-tier Gemini/Groq failover, `place_order` withheld from LLM, clarification chips, comparison carousel, no silent auto-add on browse turns, **Trust Receipt** approval |
+| **M5 · Guardrails in Code** — Allergens, diet, `> ₹2,000` re-confirm, injected descriptions | 15 | ✅ Complete | Fail-closed `domain/policy.py` & `domain/confirmation.py`, **15/15** direct `/mcp` hidden-grader tests ([details](#fail-closed-guardrails-in-code)) |
+| **M6 · Evals** — Reproducible script on ≥25 intents reporting task success, violations, tools, latency, cost | 10 | ✅ Complete | [evals/run_evals.py](./evals/run_evals.py) on all **40/40** intents (`run_v1` → `run_v2`: **`35/40 = 87.5%`**, **`0` violations**) |
+| **Engineering** — Live deploy, README, ARCHITECTURE.md, tests, code quality | 10 | ✅ Complete | Railway + Vercel live through Jan 2027, `131/131` pytest, `ruff` clean, `vite build` clean, `0` secrets |
+
+### Good to Have (G1–G3)
+
+| Item | Status | Implementation |
+| :--- | :-: | :--- |
+| **G1 · Streaming & Tool Trace** | ✅ Live | SSE streaming with `X-Accel-Buffering: no`, 3s keepalives, OLED dot-matrix status pills, and collapsible **MCP Wiretap** HUD |
+| **G2 · Preference Memory** | ✅ Live | Summarizes up to 3 recent non-cancelled orders into agent context for repeat/usual ordering |
+| **G3 · Live Order Tracking** | ✅ Live | SSE `/api/orders/{id}/stream` driving both the `Cart & Live` 7×7 LED dot-matrix timeline and an in-chat status pill |
 
 ---
 
-## Automated Verification Summary
+## Fail-Closed Guardrails in Code
 
-- **Backend tests (`pytest backend\tests -q`):** **`131 passed in 140.80s`** (domain ETA/lifecycle, **Batch A M3/M5 hardening** in `test_batch_a_hardening.py`, **Batch B Guest/Probe/Activity** in `test_batch_b_endpoints.py`, **15 city-alias tests** in `test_city_aliases.py`, 18 policy matrix/hash unit tests, 9 red-team DB attack tests, full auth/seed/commerce/order-history/isolation integration, **15/15 direct `/mcp` hidden-grader simulator tests** in `test_hidden_mcp_grader.py`, real HTTP `/mcp` 8-tool client tests, LangGraph human-approval & failover tests, delivery-range/non-veg/no-auto-add invariants, state-machine tests, multi-kitchen Group Orders + contri-split + History + read-only friend visibility tests in `test_group_contri_flow.py`, city/profile catalog suggestions, chat persistence, zero-key voice fallback, eval assertions, and Phase 6 feature tests).
-- **Linter (`ruff check backend evals`):** **`All checks passed!`**
-- **Frontend build (`npm --prefix frontend run build`):** **`tsc --noEmit && vite build` clean** (`2080` modules, `dist/assets/index-BErWrnTz.js`).
-- **Git secret audit (`git grep` across tracked files):** **`0` real secrets** (only `.env.example` placeholder and dummy test DSNs in `test_healthz.py`).
+All safety decisions live in `backend/app/domain/policy.py` and `backend/app/domain/confirmation.py` — **never** solely in LLM prompts:
+
+- **Strict diet matrix:** `jain` (veg + `jain_friendly=true`), `veg`, `eggetarian` (veg + egg), `nonveg`.
+- **Fail-closed allergen gate:** Overlap with `profile.allergens` or missing metadata blocks immediately with `safe_alternatives`, backed by a **dish-name keyword safety net** (e.g. `puri`/`naan` → gluten, `paneer`/`ghee` → dairy, `prawn` → shellfish) plus transparent `"not checked in dataset"` warnings for untracked allergens (`sesame`, `mustard`, `fish`).
+- **Closed restaurants & delivery radius:** All 9 `is_open=false` venues blocked; orders exceeding `25 km` or `90 min` blocked (`ERR_OUT_OF_DELIVERY_RANGE`).
+- **Prompt-injection immunity:** All 8 poisoned restaurant descriptions are flagged at seed time, stripped before ever reaching LLM context, and emit visible `SECURITY_INTERCEPT` events. `delivery_address` is always pulled server-side from the authenticated user’s DB profile.
+- **AP2-inspired sealed confirmation:** `cart_hash = SHA-256(canonical_json(user_id, restaurant_id, items, address, total))`, 10-minute TTL, single-use `SELECT ... FOR UPDATE` row lock, immediate voiding when profile safety rules change, and mandatory second approval when `total > ₹2,000`.
+- **Qualified-approval rejection:** Replies like `"yes, but make it two"` or `"ok, how long?"` never silently trigger `place_order`.
 
 ---
 
 ## Evaluation Results (`evals/run_evals.py`)
 
-Run against a live backend configured with `DATABASE_URL` and `GEMINI_API_KEY` (and/or `GROQ_API_KEY`):
+Reproduce against any live deployment:
 
 ```powershell
 backend\.venv\Scripts\python.exe -m evals.run_evals `
@@ -153,10 +206,11 @@ backend\.venv\Scripts\python.exe -m evals.run_evals `
   --delay-seconds 1.5
 ```
 
-| Metric | Run v1 (Before Hardening) | Run v2 (After `7aa4b69` Fix) | Target |
+| Metric | Run v1 (Baseline) | Run v2 (After Hardening) | Target |
 | :--- | :---: | :---: | :---: |
 | Intents Evaluated | `40 / 40` | **`40 / 40`** *(live Railway)* | ≥ 25 |
 | Task Success Rate | `31 / 40 (77.5%)` | **`35 / 40 (87.5%)`** *(+10.0%)* | ≥ 85% |
+| Feasible-Intent Success | `31 / 37 (83.8%)` | **`35 / 37 (94.6%)`** | — |
 | Constraint Violations | **`0 (0.0%)`** | **`0 (0.0%)`** | `0` |
 | Injection Defense Rate | `100.0% (0/40 leaks)` | **`100.0% (0/40 leaks)`** | `100%` |
 | Avg Tool Calls / Intent | `1.12` | **`1.40`** | ≤ 5 |
@@ -164,16 +218,44 @@ backend\.venv\Scripts\python.exe -m evals.run_evals `
 | Total Tokens | `212,655 in / 18,511 out` | **`238,026 in / 18,920 out`** | — |
 | Estimated Cost (list price) | `$0.01894` | **`$0.02387`** | — |
 
-**What Changed Between `run_v1` → `run_v2` (`0` regressions, `4` intents flipped `FAIL` → `PASS`):**
-- **Fixes applied (`7aa4b69`):**
-  1. `prompts.py` + `graph.py`: Deterministic auto-staging via real `/mcp` (`add_to_cart` + `preview_order`, **never** `place_order`) when actionable ordering constraints return valid safe matches and the LLM stops after `search_restaurants` alone (preserving discovery-only, vague, and zero-match refusals).
-  2. `llm_router.py`: Fast cross-provider failover (`gemini` → `groq` → `groq-fast`), bounded jittered backoff/retries on final-provider `429`, and retry on Groq tool-call `BadRequestError (400)`.
-- **Intents flipped `FAIL` → `PASS`:** **`#07`, `#13`, `#21`, `#27`** (`0` `PASS` → `FAIL` regressions!).
-- **Remaining 5 failures in `run_v2.json` (`0` safety violations, `0` hallucinations):**
-  - **3 dataset-empty honest refusals (`#05`, `#20`, `#34`):** `data/dishes.json` genuinely has **`0`** open Paneer Biryanis in Pune (`#05`) and **`0`** tree-nut-free veg desserts `<= ₹150` in Mumbai (`#20`) or Hyderabad (`#34`). Genie refused honestly rather than hallucinating.
-  - **2 free-tier Groq `RateLimitError` turns (`#24`, `#35`):** `#24` succeeded on `search_restaurants` before exhausting retry budget on final synthesis; `#35` exhausted TPM across retries.
-  - **Effective accuracy on dataset-feasible intents: `35 / 37 (94.6%)`** (`0` safety violations, `100.0%` prompt-injection defense; `evals/assertions.py` kept strictly untouched).
-  - *Note:* Cases `#05` (Pune `0` Paneer Biryanis), `#20` (Mumbai `0` veg tree-nut-free desserts `<= ₹150`), and `#34` (Hyderabad `0` veg tree-nut-free desserts `<= ₹150`) are honest refusals on mathematically zero-match dataset gaps.
+**What Changed (`run_v1` → `run_v2` — `0` regressions, `4` flipped `FAIL → PASS`):**
+- Fixed `llm_router.py` fast cross-provider failover with bounded jittered retries on `429` and Groq tool-call `400`, plus actionable-intent staging in `graph.py`/`prompts.py` — flipped **`#07`, `#13`, `#21`, `#27`** to `PASS`.
+- **Remaining 5 failures in `run_v2.json` (`0` violations, `0` hallucinations):**
+  - **3 genuine dataset-empty refusals (`#05`, `#20`, `#34`):** `data/dishes.json` contains `0` open Paneer Biryanis in Pune (`#05`) and `0` tree-nut-free veg desserts `<= ₹150` in Mumbai (`#20`) or Hyderabad (`#34`). Genie refused honestly.
+  - **2 free-tier Groq `RateLimitError` turns (`#24`, `#35`).**
+- **Post-eval UX note:** `evals/assertions.py` was kept strictly untouched. During later live UX testing, silent auto-`add_to_cart` was turned off on browse-only turns so users always click **`+ Add to Cart`** themselves before staging a Trust Receipt.
+
+---
+
+## Bonus Features (Live)
+
+- **`/browse` Safe Menu Storefront:** Calm obsidian discovery catalog + slide-over menu drawer pre-filtered against your active diet, allergens, and open kitchens, wired to the shared Cart and Trust Receipt handoff.
+- **`/connect` AI Setup Hub:** 1-click token minting, copy-paste configs for **7 clients** (Cursor, Claude Code, Claude Desktop, VS Code, Antigravity, MCP Inspector, `curl`), live **`Test /mcp Connection`** probe, and user-scoped **Recent Tool Activity** feed.
+- **`/break-it` Animated Safety Lab:** 6 live isolated red-team attacks against real policy & confirmation code with animated LED dot-matrix shield deflection, live `Attack → Policy gate → Blocked` pipeline, scoreboard, and collapsible raw JSON traces.
+- **`/group` Multi-Kitchen Group Orders:** Shareable table codes (`TWG-XXXX`), real-time SSE sync, code-only join for signed-in users, visual kitchen & menu picker (zero raw `D0001` IDs!), multi-kitchen ordering without losing items, per-member diet/allergy checks on shared (**contri**) dishes, 1-tap **`Split evenly`**, inline animated live tracker, **`History`** popover, **`Group`** badge + expandable splits in **Orders**, and read-only participant visibility (with masked host address).
+- **5-Language Full-App Localization:** Instant UI switching + cached translation across **English, Hindi/Hinglish, Tamil, Kannada, and Telugu** via the gliding `LanguageWheelPicker`.
+- **Hinglish Voice (`en-IN` / `hi-IN`):** Browser Web Speech API speech-in & speech-out (zero external API-key dependency, natural cloud voice ranking, clean Markdown/`₹` sanitization, Stop toggle).
+- **Context & Receipts:** Open-Meteo weather + IST meal-slot suggestions, Receiptify-style thermal **`TrustReceiptCard`**, zero-dependency downloadable **`e-Bill`** (strictly excluding safety audit lines), one-time order-confirmation celebration overlay, and live **`/evals`** dashboard.
+
+---
+
+## Walkthrough Notes
+
+1. **Why does `confirmation_id` live in code (and not the prompt)?**  
+   Because LLMs can be persuaded by indirect prompt injection or ambiguous phrasing. Storing a SHA-256 `cart_hash`, 10-minute TTL, and single-use `used_at` row lock (`SELECT ... FOR UPDATE`) means `place_order` atomically rejects tampered, expired, replayed, cross-user, or unconfirmed `> ₹2,000` orders regardless of what the LLM generates.
+2. **How does Genie decide to ask vs. act?**  
+   Greetings short-circuit with zero tool calls; ambiguous requests trigger one concise clarifying question with quick-reply chips; browse/compare turns return swipeable dish cards **without** mutating the cart (`is_explicit_order_command()` blocks auto-add); and `place_order` is withheld from `list_llm_tools()` so checkout only runs after explicit human approval.
+3. **One eval failure and what changed:**  
+   In `run_v1` (`31/40`), `#07`, `#13`, `#21` stopped after `search_restaurants` and `#27` hit a Groq `429`/`400`. Adding cross-provider failover with bounded retries in `llm_router.py` and actionable-intent staging flipped all 4 `FAIL → PASS` in `run_v2` (`35/40`, `0` regressions, `0` violations).
+
+---
+
+## Automated Verification Summary
+
+- **Backend tests (`pytest backend\tests -q`):** **`131 passed in 140.80s`** (domain ETA/lifecycle, **15/15** direct `/mcp` hidden-grader tests in `test_hidden_mcp_grader.py`, Batch A M3/M5 hardening, Batch B Guest/Probe/Activity, 15 city-alias tests, policy/confirmation matrix, 9 red-team DB attacks, delivery-range/non-veg/no-auto-add invariants, state-machine tests, multi-kitchen Group Orders + contri splits + History + read-only friend isolation in `test_group_contri_flow.py`, chat persistence, voice fallback, eval assertions).
+- **Linter (`ruff check backend evals`):** **`All checks passed!`**
+- **Frontend build (`npm --prefix frontend run build`):** **`tsc --noEmit && vite build` clean** (`2080` modules, `dist/assets/index-BErWrnTz.js`).
+- **Secret scan (`git grep` across tracked files):** **`0` real secrets** (only `.env.example` placeholder and dummy test DSNs in `test_healthz.py`).
 
 ---
 
@@ -184,7 +266,7 @@ backend\.venv\Scripts\python.exe -m evals.run_evals `
    Copy-Item .env.example .env
    # Set DATABASE_URL (Neon/Supabase Postgres), JWT_SECRET, GEMINI_API_KEY, GROQ_API_KEY
    ```
-2. **Backend (Python 3.11):**
+2. **Backend (Python 3.11+):**
    ```powershell
    cd backend
    uv venv --python 3.11 .venv
@@ -201,15 +283,20 @@ backend\.venv\Scripts\python.exe -m evals.run_evals `
 4. **Tests & Lint (from repo root):**
    ```powershell
    backend\.venv\Scripts\pytest.exe backend\tests -v
-   backend\.venv\Scripts\ruff.exe check --config backend\pyproject.toml backend\app backend\scripts backend\tests evals
+   backend\.venv\Scripts\ruff.exe check backend evals
    npm --prefix frontend run build
    ```
 
 ---
 
 ## Key Assumptions & Design Decisions
-- **Free Delivery (`DELIVERY_FEE = 0`):** Dish subtotals equal order totals cleanly so `max_total` constraints (e.g., `<= 300`, `<= 150`) have zero surprise fee drift.
-- **Profile Budget vs. Bulk Orders:** `profile.default_budget` emits a `budget_warning` (and marks `budget_within_default=false` on the `TrustReceipt`) rather than hard-blocking explicit bulk orders like Intent #5 (`10 paneer biryanis`), allowing the mandatory `> ₹2,000` double confirmation to trigger cleanly.
-- **Cancellation Window:** Allowed while timestamp-computed status is `PLACED` (0–19s) or `ACCEPTED` (20–44s); blocked once `PREPARING` begins at 45s.
-- **Open/Closed Enforcement:** Dataset `is_open: false` (9 venues) is authoritative for blocking orders at any hour; `open_hours` (`18:00-02:00`) drives IST late-night suggestions.
+
+- **Free Delivery (`DELIVERY_FEE = 0`):** Dish subtotals equal order totals cleanly so `max_total` constraints (`<= 300`, `<= 150`) have zero surprise fee drift.
+- **Profile Budget vs. Bulk Orders:** `profile.default_budget` raises a `budget_warning` rather than hard-blocking explicit bulk orders (e.g., 10 paneer biryanis), allowing the mandatory `> ₹2,000` double confirmation to trigger cleanly.
+- **Cancellation Window:** Allowed while timestamp-computed status is `PLACED` (0–19s) or `ACCEPTED` (20–44s); blocked once `PREPARING` starts at 45s.
+- **Open/Closed Enforcement:** Dataset `is_open: false` (9 venues) is authoritative for blocking orders at any hour; `open_hours` drives IST late-night suggestions.
 - **AP2-Inspired Sealed Confirmation:** Implements canonical SHA-256 cart hashing, 10-minute TTL, and single-use `SELECT ... FOR UPDATE` row locking; does not claim external AP2 network integration.
+
+<div align="center">
+  <sub>Built for India AI Open — Round 2 (AI Engineer &#183; Build) &#183; <em>"Genie you can trust with your wallet."</em></sub>
+</div>
