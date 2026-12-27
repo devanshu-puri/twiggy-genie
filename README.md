@@ -16,7 +16,7 @@
 
 | What | Link / Command |
 | :--- | :--- |
-| **Live Web App (Vercel)** | https://frontend-pearl-three-78.vercel.app — sign up with any email (choose city/diet/allergens), click any marquee chip, swipe dish cards, click **+ Add to Cart** → **Confirm & Place Order** on the Trust Receipt (or test `/break-it`, `/group`, `/evals`). |
+| **Live Web App (Vercel)** | https://frontend-pearl-three-78.vercel.app — click **Try as Guest** (or sign up with city/diet/allergens), browse menus in **`/browse`**, compare dish cards & confirm **Trust Receipts** in Genie chat, connect external AI clients in **`/connect`**, or test **`/break-it`**, **`/group`**, and **`/evals`**. |
 | **Live API & `/mcp` (Railway)** | `https://twiggy-genie-production-0ea490c0.up.railway.app/mcp` (Streamable HTTP, `GET /healthz` live `200 ok`) |
 | **Verified Proof Links** | [MCP Inspector Screenshots](#live-mcp-inspector-proof-railway-production-mcp) · [Automated Tests & 15/15 Hidden `/mcp` Grader](#automated-verification-summary) · [`run_v1` → `run_v2` Eval Table](#evaluation-results-evalsrun_evalspy) |
 
@@ -128,16 +128,16 @@ Verified live against `https://twiggy-genie-production-0ea490c0.up.railway.app/m
 | **M5** | Fail-Closed Guardrails & Injection Defense | ✅ Built & Tested | `domain/policy.py`, `domain/confirmation.py`, all 8 injections neutralized |
 | **M6** | Reproducible Evals (≥25 intents) | ✅ Built & Run | `evals/results/run_v2.json` (**`40/40`, `35/40 = 87.5%` pass, `0` violations, `100.0%` injection defense**; up from `31/40 = 77.5%` in `run_v1`) |
 | **G1–G3** | SSE Streaming · Tool Trace · Memory · Live Order Tracker | ✅ Built & Tested | Includes `TrustReceiptCard` & `McpWiretapHud` |
-| **Bonus** | `/break-it` Lab · Hinglish Voice · Weather/IST · Group Orders · `/evals` | ✅ Built & Tested | 6 live isolated attacks, Browser Web Speech API (`en-IN`/`hi-IN` speech-in & speech-out, zero external key dependency, optional ElevenLabs hook supported), Open-Meteo + IST, split bill |
+| **Bonus** | `/browse` · `/connect` · `/break-it` · Hinglish Voice · Weather/IST · Multi-Kitchen Group Orders · `/evals` | ✅ Built & Tested | 1-click **Try as Guest**, visual menu storefront, 7-client MCP connect hub with live `/mcp` probe & activity feed, animated 6-attack lab, Browser Web Speech API (`en-IN`/`hi-IN`), Open-Meteo + IST, multi-kitchen contri-split Group Orders with code-only join, inline live tracker, History popover & `Group` badge in Orders |
 
 ---
 
 ## Automated Verification Summary
 
-- **Backend tests (`pytest backend\tests -v`):** **`105 passed in 119.81s`** (domain ETA/lifecycle, **Batch A M3/M5 hardening** in `test_batch_a_hardening.py`, **Batch B Guest/Probe/Activity** in `test_batch_b_endpoints.py`, **15 city-alias tests** in `test_city_aliases.py`, 18 policy matrix/hash unit tests, 9 red-team DB attack tests, full auth/seed/commerce/order-history/isolation integration, **15/15 direct `/mcp` hidden-grader simulator tests** in `test_hidden_mcp_grader.py`, real HTTP `/mcp` 8-tool client tests, LangGraph human-approval & Groq fallback tests, discovery UX, Jain search, city/profile catalog suggestions, chat persistence, zero-key voice fallback test, eval assertions, Phase 6 feature tests).
-- **Linter (`ruff check --config backend\pyproject.toml backend\app backend\tests`):** **`All checks passed!`**
-- **Frontend build (`npm --prefix frontend run build`):** **`tsc --noEmit && vite build` clean** (`dist/assets/index-BHW7uJua.js`).
-- **Git secret audit (`git log -p --all`):** **`0` real secrets** (`AIza`, `gsk_`, `sk_`, Postgres creds all `0`).
+- **Backend tests (`pytest backend\tests -q`):** **`131 passed in 140.80s`** (domain ETA/lifecycle, **Batch A M3/M5 hardening** in `test_batch_a_hardening.py`, **Batch B Guest/Probe/Activity** in `test_batch_b_endpoints.py`, **15 city-alias tests** in `test_city_aliases.py`, 18 policy matrix/hash unit tests, 9 red-team DB attack tests, full auth/seed/commerce/order-history/isolation integration, **15/15 direct `/mcp` hidden-grader simulator tests** in `test_hidden_mcp_grader.py`, real HTTP `/mcp` 8-tool client tests, LangGraph human-approval & failover tests, delivery-range/non-veg/no-auto-add invariants, state-machine tests, multi-kitchen Group Orders + contri-split + History + read-only friend visibility tests in `test_group_contri_flow.py`, city/profile catalog suggestions, chat persistence, zero-key voice fallback, eval assertions, and Phase 6 feature tests).
+- **Linter (`ruff check backend evals`):** **`All checks passed!`**
+- **Frontend build (`npm --prefix frontend run build`):** **`tsc --noEmit && vite build` clean** (`2080` modules, `dist/assets/index-BErWrnTz.js`).
+- **Git secret audit (`git grep` across tracked files):** **`0` real secrets** (only `.env.example` placeholder and dummy test DSNs in `test_healthz.py`).
 
 ---
 
