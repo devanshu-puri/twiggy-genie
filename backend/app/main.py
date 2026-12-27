@@ -31,6 +31,7 @@ def create_app() -> FastAPI:
         engine = get_engine()
         if engine is not None:
             await chat.ensure_chat_schema(engine)
+            await group.ensure_group_schema(engine)
         async with mcp_server.session_manager.run():
             yield
         await dispose_engine()

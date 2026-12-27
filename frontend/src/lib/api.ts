@@ -734,11 +734,20 @@ export function fetchContextSuggestions(city: string): Promise<ContextSuggestion
   );
 }
 
+export interface GroupSharedMember {
+  member_id: string;
+  display_name: string;
+  share_amount: number;
+}
+
 export interface GroupMember {
   id: string;
   display_name: string;
   diet: DietType;
   allergens: string[];
+  is_host?: boolean;
+  own_total?: number;
+  shared_total?: number;
   amount_due: number;
 }
 
@@ -753,17 +762,67 @@ export interface GroupItem {
   line_total: number;
   veg_type: "veg" | "egg" | "nonveg";
   jain_friendly: boolean;
+  spice_level?: number;
+  allergens?: string[];
+  is_shared?: boolean;
+  shared_with?: GroupSharedMember[];
+  member_eligibility?: Record<string, { safe: boolean; reason: string | null }>;
 }
 
 export interface GroupSnapshot {
   id: string;
   code: string;
+  city?: string;
   status: string;
+  order_id?: string | null;
   restaurant_id: string | null;
   restaurant_name: string | null;
+  host_member_id?: string | null;
+  host_name?: string;
+  viewer_is_host?: boolean;
   members: GroupMember[];
   items: GroupItem[];
+  subtotal?: number;
+  delivery_fee?: number;
   grand_total: number;
+}
+
+export interface GroupRestaurantSummary {
+  restaurant_id: string;
+  name: string;
+  city: string;
+  cuisine: string;
+  rating: number;
+  open_hours: string;
+  price_band: number;
+  dish_count: number;
+  is_table_restaurant: boolean;
+}
+
+export interface GroupMenuDish {
+  dish_id: string;
+  name: string;
+  price: number;
+  veg_type: "veg" | "egg" | "nonveg";
+  jain_friendly: boolean;
+  spice_level: number;
+  allergens: string[];
+  rating: number;
+  prep_minutes: number;
+  safe_for_member: boolean;
+  blocked_reason: string | null;
+  member_checks: Record<string, { safe: boolean; reason: string | null }>;
+}
+
+export interface GroupRestaurantMenu {
+  restaurant_id: string;
+  name: string;
+  city: string;
+  cuisine: string;
+  rating: number;
+  is_open: boolean;
+  open_hours: string;
+  dishes: GroupMenuDish[];
 }
 
 export function createGroup(token: string, restaurantId?: string): Promise<GroupSnapshot> {
@@ -777,8 +836,35 @@ export function createGroup(token: string, restaurantId?: string): Promise<Group
   );
 }
 
-export function fetchGroup(code: string): Promise<GroupSnapshot> {
-  return apiJson<GroupSnapshot>(`/api/groups/${encodeURIComponent(code)}`);
+export function fetchGroup(code: string, token?: string): Promise<GroupSnapshot> {
+  return apiJson<GroupSnapshot>(`/api/groups/${encodeURIComponent(code)}`, { method: "GET" }, token);
+}
+
+export function fetchGroupRestaurants(
+  code: string,
+  params?: { query?: string; cuisine?: string },
+): Promise<GroupRestaurantSummary[]> {
+  const qs = new URLSearchParams();
+  if (params?.query) qs.set("query", params.query);
+  if (params?.cuisine && params.cuisine !== "All") qs.set("cuisine", params.cuisine);
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  return apiJson<GroupRestaurantSummary[]>(
+    `/api/groups/${encodeURIComponent(code)}/restaurants${suffix}`,
+  );
+}
+
+export function fetchGroupMenu(
+  code: string,
+  restaurantId: string,
+  params?: { memberId?: string; query?: string },
+): Promise<GroupRestaurantMenu> {
+  const qs = new URLSearchParams();
+  if (params?.memberId) qs.set("member_id", params.memberId);
+  if (params?.query) qs.set("query", params.query);
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  return apiJson<GroupRestaurantMenu>(
+    `/api/groups/${encodeURIComponent(code)}/restaurants/${encodeURIComponent(restaurantId)}/menu${suffix}`,
+  );
 }
 
 export function joinGroup(
@@ -793,12 +879,58 @@ export function joinGroup(
 
 export function addGroupItem(
   code: string,
-  payload: { member_id: string; dish_id: string; quantity: number },
+  payload: {
+    member_id: string;
+    dish_id: string;
+    quantity: number;
+    shared_member_ids?: string[];
+  },
 ): Promise<GroupSnapshot> {
   return apiJson<GroupSnapshot>(`/api/groups/${encodeURIComponent(code)}/items`, {
     method: "POST",
     body: JSON.stringify(payload),
   });
+}
+
+export function updateGroupItem(
+  code: string,
+  itemId: string,
+  payload: { quantity?: number; shared_member_ids?: string[] },
+): Promise<GroupSnapshot> {
+  return apiJson<GroupSnapshot>(
+    `/api/groups/${encodeURIComponent(code)}/items/${encodeURIComponent(itemId)}`,
+    { method: "PATCH", body: JSON.stringify(payload) },
+  );
+}
+
+export function removeGroupItem(code: string, itemId: string): Promise<GroupSnapshot> {
+  return apiJson<GroupSnapshot>(
+    `/api/groups/${encodeURIComponent(code)}/items/${encodeURIComponent(itemId)}`,
+    { method: "DELETE" },
+  );
+}
+
+export function clearGroupItems(code: string, token: string): Promise<GroupSnapshot> {
+  return apiJson<GroupSnapshot>(
+    `/api/groups/${encodeURIComponent(code)}/clear`,
+    { method: "POST" },
+    token,
+  );
+}
+
+export function checkoutGroupOrder(
+  code: string,
+  token: string,
+  highValueConfirmed = false,
+): Promise<GroupSnapshot> {
+  return apiJson<GroupSnapshot>(
+    `/api/groups/${encodeURIComponent(code)}/checkout`,
+    {
+      method: "POST",
+      body: JSON.stringify({ high_value_confirmed: highValueConfirmed }),
+    },
+    token,
+  );
 }
 
 export interface EvalRunReport {

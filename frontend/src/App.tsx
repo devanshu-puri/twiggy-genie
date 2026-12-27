@@ -158,6 +158,7 @@ function AppInner() {
           pathname.startsWith("/group/") ? pathname.slice(7).split("/")[0] || null : null
         }
         auth={auth}
+        onGuestLogin={handleGuestLogin}
         onNavigate={navigate}
       />
     ) : auth ? (
