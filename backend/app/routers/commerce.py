@@ -32,8 +32,8 @@ from app.services.catalog_service import (
 from app.services.order_service import (
     OrderError,
     cancel_user_order,
-    get_user_order,
-    list_user_orders,
+    get_order_for_user_or_group_member,
+    list_user_orders_with_shared_groups,
     place_order_from_cart,
 )
 
@@ -163,7 +163,7 @@ async def list_orders(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> list[OrderResponse]:
-    return await list_user_orders(db, current_user.id)
+    return await list_user_orders_with_shared_groups(db, current_user.id)
 
 
 @router.get("/orders/{order_id}", response_model=OrderResponse)
@@ -173,7 +173,7 @@ async def read_order(
     db: AsyncSession = Depends(get_db),
 ) -> OrderResponse:
     try:
-        return await get_user_order(db, current_user.id, order_id)
+        return await get_order_for_user_or_group_member(db, current_user.id, order_id)
     except OrderError as exc:
         detail: dict[str, object] = {"code": exc.code, "message": exc.message}
         if exc.safe_alternatives:

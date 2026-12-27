@@ -421,7 +421,7 @@ export default function GroupOrderPage({
               diet,
               allergens,
             },
-        useProfileDirectly ? auth?.token : undefined,
+        !isAddFriendForm && auth ? auth.token : undefined,
       );
       applySnapshot(snap);
       const me = useProfileDirectly

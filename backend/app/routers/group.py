@@ -205,16 +205,14 @@ async def join_group(
     diet = payload.diet
     allergens = payload.allergens
 
-    # If signed in and joining by code only, pull profile directly from DB.
-    if viewer is not None and not name:
-        name = viewer.name
-        diet = viewer.profile.diet  # type: ignore[assignment]
-        allergens = list(viewer.profile.allergens)
+    # If signed in and joining directly (Bearer token sent), ALWAYS link user_id so
+    # placed group orders also appear read-only in this friend's Orders tab & live tracker.
+    if viewer is not None:
+        if not name:
+            name = viewer.name
+            diet = viewer.profile.diet  # type: ignore[assignment]
+            allergens = list(viewer.profile.allergens)
         user_id_to_link: str | None = viewer.id
-    elif viewer is not None and name.lower() == viewer.name.lower() and diet is None:
-        diet = viewer.profile.diet  # type: ignore[assignment]
-        allergens = list(viewer.profile.allergens)
-        user_id_to_link = viewer.id
     else:
         user_id_to_link = None
 

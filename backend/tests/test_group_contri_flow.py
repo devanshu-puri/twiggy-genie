@@ -324,3 +324,34 @@ async def test_group_multikitchen_code_only_join_split_evenly_and_order_flag(
     assert len(group_orders) == 2
     assert group_orders[0]["group_info"]["is_group"] is True
     assert len(group_orders[0]["group_info"]["members"]) == 2
+
+    # Signed-in friend (Arav) ALSO sees both group orders in his Orders tab (read-only, masked address)!
+    friend_orders = (await group_client.get("/api/orders", headers=friend_headers)).json()
+    friend_group_orders = [o for o in friend_orders if (o.get("group_info") or {}).get("code") == code]
+    assert len(friend_group_orders) == 2
+    assert friend_group_orders[0]["group_info"]["is_participant_view"] is True
+    assert friend_group_orders[0]["group_info"]["your_share"] > 0
+    assert friend_group_orders[0]["delivery_address"] == "Delivered to group host"
+    assert friend_group_orders[0]["can_cancel"] is False
+
+    # Friend can read the shared order status, CANNOT cancel it, and outsider cannot see it.
+    shared_oid = friend_group_orders[0]["order_id"]
+    assert (await group_client.get(f"/api/orders/{shared_oid}", headers=friend_headers)).status_code == 200
+    assert (
+        await group_client.post(f"/api/orders/{shared_oid}/cancel", json={}, headers=friend_headers)
+    ).status_code == 404
+
+    outsider_signup = await group_client.post(
+        "/api/auth/signup",
+        json={
+            "email": "mkoutsider@example.com",
+            "password": "StrongPassword123!",
+            "name": "Strangers",
+            "diet": "veg",
+            "allergens": [],
+            "city": "Bengaluru",
+        },
+    )
+    outsider_headers = {"Authorization": f"Bearer {outsider_signup.json()['access_token']}"}
+    assert (await group_client.get("/api/orders", headers=outsider_headers)).json() == []
+    assert (await group_client.get(f"/api/orders/{shared_oid}", headers=outsider_headers)).status_code == 404

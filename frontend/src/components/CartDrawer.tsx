@@ -421,6 +421,11 @@ export default function CartDrawer({
                       <span className="font-mono text-xs font-semibold tabular-nums text-[#FC8019]">
                         ₹{order.total}
                       </span>
+                      {groupInfo?.is_participant_view && groupInfo.your_share !== undefined ? (
+                        <span className="font-mono text-[9.5px] font-medium tabular-nums text-[#FFD1B3]">
+                          Your share ₹{groupInfo.your_share}
+                        </span>
+                      ) : null}
                     </div>
                   </div>
 

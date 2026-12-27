@@ -96,6 +96,8 @@ export interface OrderGroupInfo {
   code: string;
   kitchen_count: number;
   combined_total: number;
+  is_participant_view?: boolean;
+  your_share?: number;
   members: {
     display_name: string;
     is_host?: boolean;

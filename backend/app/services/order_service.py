@@ -28,7 +28,18 @@ from app.domain.policy import (
     evaluate_cart_policy,
     evaluate_delivery_serviceability,
 )
-from app.models import Cart, CartItem, Confirmation, Dish, Order, OrderItem, Profile, Restaurant
+from app.models import (
+    Cart,
+    CartItem,
+    Confirmation,
+    Dish,
+    GroupMember,
+    GroupSession,
+    Order,
+    OrderItem,
+    Profile,
+    Restaurant,
+)
 from app.schemas.commerce import LifecycleEventResponse, OrderItemResponse, OrderResponse
 from app.services.catalog_service import find_safe_alternatives
 
@@ -424,6 +435,139 @@ async def list_user_orders(session: AsyncSession, user_id: str) -> list[OrderRes
     rests = list((await session.scalars(select(Restaurant).where(Restaurant.id.in_(rest_ids)))).all())
     rest_names = {r.id: r.name for r in rests}
     return [_order_to_response(o, rest_names.get(o.restaurant_id, o.restaurant_id)) for o in orders]
+
+
+def _to_participant_order_response(
+    order: Order,
+    restaurant_name: str,
+    member_display_name: str | None,
+) -> OrderResponse:
+    """Format a host-placed group order for a signed-in participant (no private address, read-only)."""
+    resp = _order_to_response(order, restaurant_name)
+    group_info = dict(resp.group_info or {})
+    group_info["is_participant_view"] = True
+    if member_display_name:
+        match = next(
+            (
+                m
+                for m in group_info.get("members", [])
+                if str(m.get("display_name", "")).lower() == member_display_name.lower()
+            ),
+            None,
+        )
+        if match is not None and match.get("amount_due") is not None:
+            group_info["your_share"] = int(match["amount_due"])
+    return resp.model_copy(
+        update={
+            "delivery_address": "Delivered to group host",
+            "can_cancel": False,
+            "group_info": group_info or None,
+        }
+    )
+
+
+async def _find_shared_group_orders_for_user(
+    session: AsyncSession,
+    user_id: str,
+) -> dict[str, str]:
+    """Map shared group ``order_id`` -> viewer's ``GroupMember.display_name``."""
+    stmt = (
+        select(GroupSession.order_id, GroupSession.order_ids, GroupMember.display_name)
+        .join(GroupMember, GroupMember.group_id == GroupSession.id)
+        .where(
+            GroupMember.user_id == user_id,
+            GroupSession.host_user_id != user_id,
+        )
+    )
+    rows = (await session.execute(stmt)).all()
+    order_to_member: dict[str, str] = {}
+    for primary_id, ids_list, display_name in rows:
+        if primary_id:
+            order_to_member[str(primary_id)] = str(display_name)
+        if isinstance(ids_list, list):
+            for oid in ids_list:
+                if oid:
+                    order_to_member[str(oid)] = str(display_name)
+    return order_to_member
+
+
+async def list_user_orders_with_shared_groups(
+    session: AsyncSession,
+    user_id: str,
+) -> list[OrderResponse]:
+    """Return owned orders PLUS read-only group orders the user joined while signed in."""
+    owned_stmt = (
+        select(Order)
+        .options(selectinload(Order.items))
+        .where(Order.user_id == user_id)
+        .order_by(Order.placed_at.desc())
+    )
+    owned_orders = list((await session.scalars(owned_stmt)).all())
+    owned_ids = {o.id for o in owned_orders}
+
+    shared_map = await _find_shared_group_orders_for_user(session, user_id)
+    shared_ids = [oid for oid in shared_map if oid not in owned_ids]
+    shared_orders: list[Order] = []
+    if shared_ids:
+        shared_stmt = (
+            select(Order)
+            .options(selectinload(Order.items))
+            .where(Order.id.in_(shared_ids))
+        )
+        shared_orders = list((await session.scalars(shared_stmt)).all())
+
+    all_orders = owned_orders + shared_orders
+    if not all_orders:
+        return []
+    rest_ids = {o.restaurant_id for o in all_orders}
+    rests = list((await session.scalars(select(Restaurant).where(Restaurant.id.in_(rest_ids)))).all())
+    rest_names = {r.id: r.name for r in rests}
+
+    responses: list[OrderResponse] = [
+        _order_to_response(o, rest_names.get(o.restaurant_id, o.restaurant_id))
+        for o in owned_orders
+    ]
+    responses.extend(
+        _to_participant_order_response(
+            o,
+            rest_names.get(o.restaurant_id, o.restaurant_id),
+            shared_map.get(o.id),
+        )
+        for o in shared_orders
+    )
+    responses.sort(key=lambda r: r.placed_at, reverse=True)
+    return responses
+
+
+async def get_order_for_user_or_group_member(
+    session: AsyncSession,
+    user_id: str,
+    order_id: str,
+) -> OrderResponse:
+    """Read-only order lookup for the owner OR a signed-in participant in that order's group."""
+    stmt = (
+        select(Order)
+        .options(selectinload(Order.items))
+        .where(Order.id == order_id)
+        .execution_options(populate_existing=True)
+    )
+    order = await session.scalar(stmt)
+    if order is None:
+        raise OrderError("ERR_ORDER_NOT_FOUND", f"Order '{order_id}' not found.", 404)
+
+    if order.user_id == user_id:
+        restaurant = await session.get(Restaurant, order.restaurant_id)
+        return _order_to_response(order, restaurant.name if restaurant else order.restaurant_id)
+
+    shared_map = await _find_shared_group_orders_for_user(session, user_id)
+    if order_id not in shared_map:
+        raise OrderError("ERR_ORDER_NOT_FOUND", f"Order '{order_id}' not found.", 404)
+    restaurant = await session.get(Restaurant, order.restaurant_id)
+    return _to_participant_order_response(
+        order,
+        restaurant.name if restaurant else order.restaurant_id,
+        shared_map.get(order_id),
+    )
 
 
 async def get_latest_user_order(session: AsyncSession, user_id: str) -> OrderResponse:

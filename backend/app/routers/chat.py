@@ -26,7 +26,11 @@ from app.database import get_db
 from app.models import ChatMessage, ChatSession, Confirmation, User
 from app.models.base import utc_now
 from app.routers.auth import get_current_user
-from app.services.order_service import OrderError, get_user_order, list_user_orders
+from app.services.order_service import (
+    OrderError,
+    get_order_for_user_or_group_member,
+    list_user_orders,
+)
 
 router = APIRouter(prefix="/api", tags=["agent"])
 logger = logging.getLogger(__name__)
@@ -804,7 +808,7 @@ async def stream_order_status(
 ) -> StreamingResponse:
     """G3: Push timestamp-computed live order status updates via SSE until terminal state."""
     try:
-        initial_order = await get_user_order(db, current_user.id, order_id)
+        initial_order = await get_order_for_user_or_group_member(db, current_user.id, order_id)
     except OrderError as exc:
         raise HTTPException(
             status_code=exc.status_code,
@@ -814,7 +818,7 @@ async def stream_order_status(
     async def order_events() -> AsyncIterator[str]:
         last_status: str | None = None
         for _ in range(90):  # ~3 min max stream cap covering full 150s lifecycle
-            order = await get_user_order(db, current_user.id, order_id)
+            order = await get_order_for_user_or_group_member(db, current_user.id, order_id)
             if order.status != last_status:
                 last_status = order.status
                 yield _sse_frame("status", order.model_dump(mode="json"))
