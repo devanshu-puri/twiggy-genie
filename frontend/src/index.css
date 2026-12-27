@@ -234,8 +234,8 @@
   inset: -1px;
   border-radius: inherit;
   background: inherit;
-  filter: blur(4px);
-  opacity: 0.45;
+  filter: blur(3px);
+  opacity: 0.24;
   z-index: -1;
   pointer-events: none;
 }
@@ -247,22 +247,25 @@
 .prismatic-rim-brand {
   background: conic-gradient(
     from var(--rim-angle),
-    #120b07 0deg,
-    rgba(255, 255, 255, 0.08) 80deg,
-    #ff5200 106deg,
-    #fc8019 118deg,
-    #ffb088 128deg,
-    #ffffff 138deg,
-    #fc8019 154deg,
-    #120b07 180deg,
-    rgba(255, 255, 255, 0.08) 260deg,
-    #ff5200 286deg,
-    #fc8019 298deg,
-    #ffb088 308deg,
-    #ffffff 318deg,
-    #fc8019 334deg,
-    #120b07 360deg
+    #0d0907 0deg,
+    rgba(255, 255, 255, 0.05) 84deg,
+    rgba(252, 128, 25, 0.48) 110deg,
+    rgba(255, 176, 136, 0.55) 124deg,
+    rgba(255, 255, 255, 0.52) 136deg,
+    rgba(252, 128, 25, 0.38) 152deg,
+    #0d0907 178deg,
+    rgba(255, 255, 255, 0.05) 264deg,
+    rgba(252, 128, 25, 0.48) 290deg,
+    rgba(255, 176, 136, 0.55) 304deg,
+    rgba(255, 255, 255, 0.52) 316deg,
+    rgba(252, 128, 25, 0.38) 332deg,
+    #0d0907 360deg
   );
+}
+
+.prismatic-rim-brand::before {
+  filter: blur(3px);
+  opacity: 0.2;
 }
 
 .prismatic-rim-light-brand {

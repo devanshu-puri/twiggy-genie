@@ -149,10 +149,10 @@ export default function BreakItShieldDotMatrix({ mode, size = "lg" }: Props) {
 
   const glow =
     mode === "blocked" || mode === "all_defended"
-      ? "rgba(34,197,94,0.42)"
+      ? "rgba(34,197,94,0.22)"
       : mode === "attacking"
-        ? "rgba(255,107,0,0.45)"
-        : "rgba(239,68,68,0.34)";
+        ? "rgba(255,107,0,0.2)"
+        : "rgba(239,68,68,0.18)";
 
   return (
     <span
@@ -163,7 +163,7 @@ export default function BreakItShieldDotMatrix({ mode, size = "lg" }: Props) {
       style={{
         width: px + (size === "lg" ? 16 : 8),
         height: px + (size === "lg" ? 16 : 8),
-        boxShadow: `inset 0 1px 0 rgba(255,255,255,0.06), 0 0 28px -8px ${glow}`,
+        boxShadow: `inset 0 1px 0 rgba(255,255,255,0.05), 0 0 18px -6px ${glow}`,
       }}
     >
       <svg width={px} height={px} viewBox={`0 0 ${px} ${px}`} fill="none">

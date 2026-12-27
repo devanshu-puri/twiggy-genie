@@ -118,7 +118,7 @@ export default function BreakItLab({ onNavigate }: Props) {
             type="button"
             disabled={runningId !== null || runningAll || scenarios.length === 0}
             onClick={() => void runAll()}
-            className="inline-flex cursor-pointer items-center gap-2 rounded-full bg-gradient-to-r from-[#FF5200] to-[#FC8019] px-5 py-2.5 text-xs font-semibold text-white shadow-[0_8px_24px_-8px_rgba(255,82,0,0.7)] transition hover:brightness-110 disabled:opacity-50"
+            className="inline-flex cursor-pointer items-center gap-2 rounded-full bg-gradient-to-r from-[#FF5200] to-[#FC8019] px-5 py-2.5 text-xs font-semibold text-white shadow-[0_8px_20px_-10px_rgba(255,82,0,0.32)] transition hover:brightness-110 disabled:opacity-50"
           >
             <Play className="h-3.5 w-3.5" />
             {runningAll ? "Running attacks…" : "Run all 6 attacks"}
@@ -153,7 +153,7 @@ export default function BreakItLab({ onNavigate }: Props) {
                 transition={{ duration: 0.28, delay: reducedMotion ? 0 : idx * 0.04 }}
                 className={`glass-panel relative flex flex-col gap-3 overflow-hidden rounded-2xl p-5 transition-colors duration-300 ${
                   isRunning
-                    ? "border-[#FC8019]/55 shadow-[0_0_28px_-12px_rgba(252,128,25,0.55)]"
+                    ? "border-[#FC8019]/55 shadow-[0_0_18px_-12px_rgba(252,128,25,0.28)]"
                     : isBlocked
                       ? "border-emerald-400/35 shadow-[0_0_28px_-14px_rgba(34,197,94,0.45)]"
                       : ""

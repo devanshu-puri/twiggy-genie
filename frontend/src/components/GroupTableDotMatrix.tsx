@@ -180,7 +180,7 @@ export default function GroupTableDotMatrix({ size = "md", ordered = false }: Pr
     return arr;
   }, [grid, offset, step]);
 
-  const glowColor = ordered ? "rgba(34,197,94,0.35)" : "rgba(255,107,0,0.38)";
+  const glowColor = ordered ? "rgba(34,197,94,0.20)" : "rgba(255,107,0,0.18)";
 
   return (
     <span
@@ -191,7 +191,7 @@ export default function GroupTableDotMatrix({ size = "md", ordered = false }: Pr
       style={{
         width: size === "lg" ? px + 16 : px,
         height: size === "lg" ? px + 16 : px,
-        boxShadow: `inset 0 1px 0 rgba(255,255,255,0.06), 0 0 ${size === "lg" ? 36 : 22}px -8px ${glowColor}`,
+        boxShadow: `inset 0 1px 0 rgba(255,255,255,0.05), 0 0 ${size === "lg" ? 24 : 14}px -6px ${glowColor}`,
       }}
     >
       <svg width={px} height={px} viewBox={`0 0 ${px} ${px}`} fill="none">
