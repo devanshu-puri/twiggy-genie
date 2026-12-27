@@ -34,6 +34,7 @@ frontend/.vite/
 Thumbs.db
 .vscode/
 .idea/
+pytest_placeholder.db
 
 # Local-only planning & study notes (kept locally, excluded from public repo)
 builder/

@@ -427,6 +427,50 @@ _DISH_KEYWORDS: tuple[str, ...] = (
 )
 
 
+# Natural allergy phrasing ("peanut allergy", "lactose intolerant", "dairy and soy").
+_ALLERGEN_WORD = (
+    r"(?:peanuts?|groundnuts?|mungfali|tree[\s_-]?nuts?|nuts?|cashews?|almonds?|dairy|milk|"
+    r"lactose|gluten|wheat|soya?|eggs?|shellfish|prawns?|shrimps?|crabs?|sesame|mustard|fish)\b"
+)
+_ALLERGEN_LIST = rf"\b{_ALLERGEN_WORD}(?:\s*(?:,|&|\band\b|\bor\b|\baur\b)\s*{_ALLERGEN_WORD})*"
+_ALLERGY_PHRASE_RES = tuple(
+    re.compile(pattern, re.IGNORECASE)
+    for pattern in (
+        rf"\b(?:allergic|intolerant|allergy|intolerance)\s+(?:to\s+)?(?:any\s+)?({_ALLERGEN_LIST})",
+        rf"\b(?:can'?t|cannot|can\s+not)\s+(?:eat|have)\s+(?:any\s+)?({_ALLERGEN_LIST})",
+        rf"\b(?:no|without|avoid)\s+(?:any\s+)?({_ALLERGEN_LIST})",
+        rf"({_ALLERGEN_LIST})[\s-]*(?:se\s+)?(?:allergy|allergies|intolerance|intolerant|free)\b",
+        rf"({_ALLERGEN_LIST})\s+makes?\s+me\s+(?:sick|ill)\b",
+    )
+)
+_ALLERGEN_CANONICAL: tuple[tuple[str, tuple[str, ...]], ...] = (
+    (r"peanut|groundnut|mungfali", ("peanut",)),
+    (r"tree|cashew|almond", ("tree_nut",)),
+    (r"nuts?", ("peanut", "tree_nut")),
+    (r"dairy|milk|lactose", ("dairy",)),
+    (r"gluten|wheat", ("gluten",)),
+    (r"soya?", ("soy",)),
+    (r"eggs?", ("egg",)),
+    (r"shellfish|prawn|shrimp|crab", ("shellfish",)),
+    (r"sesame", ("sesame",)),
+    (r"mustard", ("mustard",)),
+    (r"fish", ("fish",)),
+)
+
+
+def _extract_stated_allergens(text: str) -> set[str]:
+    """Allergens named inside an allergy or avoidance phrase (tighten-only)."""
+    found: set[str] = set()
+    for phrase in _ALLERGY_PHRASE_RES:
+        for match in phrase.finditer(text):
+            for word in re.findall(_ALLERGEN_WORD, match.group(1), re.IGNORECASE):
+                for pattern, names in _ALLERGEN_CANONICAL:
+                    if re.match(pattern, word, re.IGNORECASE):
+                        found.update(names)
+                        break
+    return found
+
+
 def extract_turn_constraints(text: str) -> dict[str, Any]:
     """Extract structured constraints stated in a single user turn."""
     lower = (text or "").lower()
@@ -452,7 +496,10 @@ def extract_turn_constraints(text: str) -> dict[str, Any]:
     elif _HOT_SPICE_RE.search(lower):
         delta["min_spice"] = 3
 
-    allergens_found = [name for name, pat in _ALLERGEN_PATTERNS if pat.search(text or "")]
+    allergens_found = sorted(
+        {name for name, pat in _ALLERGEN_PATTERNS if pat.search(text or "")}
+        | _extract_stated_allergens(text or "")
+    )
     if allergens_found:
         delta["extra_allergens"] = allergens_found
 

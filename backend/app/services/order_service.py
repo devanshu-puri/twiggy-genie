@@ -409,17 +409,6 @@ async def place_order_with_confirmation(
     return await get_user_order(session, profile.user_id, order_id)
 
 
-async def place_order_from_cart(session: AsyncSession, profile: Profile) -> OrderResponse:
-    """REST convenience flow: preview (sealed + policy) then immediately commit order."""
-    confirmation, _rest, _eta, _warn, _receipt = await create_order_preview(session, profile)
-    return await place_order_with_confirmation(
-        session,
-        profile,
-        confirmation_id=confirmation.id,
-        high_value_confirmed=confirmation.requires_high_value_reconfirm,
-    )
-
-
 async def list_user_orders(session: AsyncSession, user_id: str) -> list[OrderResponse]:
     """Return all orders belonging strictly to ``user_id`` (newest first)."""
     stmt = (

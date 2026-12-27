@@ -9,7 +9,7 @@
 [![Health Check](https://img.shields.io/badge/HEALTHZ-200_OK-22C55E?style=for-the-badge&labelColor=08090C)](https://twiggy-genie-production-0ea490c0.up.railway.app/healthz)
 [![Eval Pass](https://img.shields.io/badge/EVALS_v2-35%2F40_(87.5%25)-22C55E?style=for-the-badge&labelColor=08090C)](#evaluation-results-evalsrun_evalspy)
 [![Violations](https://img.shields.io/badge/VIOLATIONS-0%25-22C55E?style=for-the-badge&labelColor=08090C)](#fail-closed-guardrails-in-code)
-[![Tests](https://img.shields.io/badge/PYTEST-134%2F134_PASS-FFB067?style=for-the-badge&labelColor=08090C)](#automated-verification-summary)
+[![Tests](https://img.shields.io/badge/PYTEST-142%2F142_PASS-FFB067?style=for-the-badge&labelColor=08090C)](#automated-verification-summary)
 
 <p>
   <strong>Order food from Claude Desktop, Cursor, MCP Inspector, or Genie</strong> — Twiggy’s streaming LangGraph web agent — over the <strong>same authenticated Streamable HTTP <code>/mcp</code> server</strong>, guarded by deterministic Python policy checks and AP2-inspired SHA-256 sealed confirmations.
@@ -169,7 +169,7 @@ All 8 tool input schemas use Pydantic `extra="forbid"`, emitting `"additionalPro
 | **M4 · Genie Agent** — Multi-turn NL ordering over `/mcp`, clarifying questions, preview & `"yes"` gate | 20 | ✅ Complete | LangGraph + 5-tier Gemini/Groq failover (`gpt-oss-120b`/`20b`), `place_order` withheld from LLM, clarification chips, comparison carousel, no silent auto-add on browse turns, strict explicit-approval regex, **Trust Receipt** approval |
 | **M5 · Guardrails in Code** — Allergens, diet, `> ₹2,000` re-confirm, injected descriptions | 15 | ✅ Complete | Fail-closed `domain/policy.py` & `domain/confirmation.py`, **15/15** direct `/mcp` hidden-grader tests ([details](#fail-closed-guardrails-in-code)) |
 | **M6 · Evals** — Reproducible script on ≥25 intents reporting task success, violations, tools, latency, cost | 10 | ✅ Complete | [evals/run_evals.py](./evals/run_evals.py) on all **40/40** intents (`run_v1` → `run_v2`: **`35/40 = 87.5%`**, **`0` violations**) |
-| **Engineering** — Live deploy, README, ARCHITECTURE.md, tests, code quality | 10 | ✅ Complete | Railway + Vercel live through Jan 2027, `134/134` pytest, `ruff` clean, `vite build` clean, `0` secrets |
+| **Engineering** — Live deploy, README, ARCHITECTURE.md, tests, code quality | 10 | ✅ Complete | Railway + Vercel live through Jan 2027, `142/142` pytest (runs on a fresh clone with zero `.env`), `ruff` clean, `vite build` clean, `0` secrets |
 
 ### Good to Have (G1–G3)
 
@@ -252,7 +252,7 @@ backend\.venv\Scripts\python.exe -m evals.run_evals `
 
 ## Automated Verification Summary
 
-- **Backend tests (`pytest backend\tests -q`):** **`134 passed`** (domain ETA/lifecycle, **15/15** direct `/mcp` hidden-grader tests in `test_hidden_mcp_grader.py`, Batch A M3/M5 hardening, Batch B Guest/Probe/Activity, 15 city-alias tests, policy/confirmation matrix, 9 red-team DB attacks, delivery-range/non-veg/no-auto-add invariants, state-machine tests, multi-kitchen Group Orders + contri splits + History + read-only friend isolation, audit regression tests in `test_audit_fixes.py`, chat persistence, voice fallback, eval assertions).
+- **Backend tests (`pytest backend\tests -q`):** **`142 passed`** (runs cleanly on a fresh clone without `.env` via `backend/tests/conftest.py`; includes **15/15** direct `/mcp` hidden-grader tests, natural allergy phrasing tests in `test_allergy_phrasing.py`, audit regression tests in `test_audit_fixes.py`, multi-kitchen Group Orders tests, Batch A/B hardening, city aliases, policy/confirmation matrix, red-team attacks, state machine, chat persistence, voice fallback, and eval assertions).
 - **Linter (`ruff check backend evals`):** **`All checks passed!`**
 - **Frontend build (`npm --prefix frontend run build`):** **`tsc --noEmit && vite build` clean** (`2080` modules, `dist/assets/index-BErWrnTz.js`).
 - **Secret scan (`git grep` across tracked files):** **`0` real secrets** (only `.env.example` placeholder and dummy test DSNs in `test_healthz.py`).
