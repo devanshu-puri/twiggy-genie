@@ -12,15 +12,14 @@ import {
   Plus,
   Search,
   ShieldAlert,
-  Sparkles,
   Trash2,
   UserPlus,
-  Users,
   X,
 } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import AppHeader from "../components/AppHeader";
 import CuisineDotIcon from "../components/CuisineDotIcon";
+import GroupTableDotMatrix from "../components/GroupTableDotMatrix";
 import OrderStageDotMatrix from "../components/OrderStageDotMatrix";
 import {
   ALLERGENS,
@@ -667,8 +666,8 @@ export default function GroupOrderPage({
         <header className="mb-6 flex flex-wrap items-start justify-between gap-4">
           <div>
             <div className="flex flex-wrap items-center gap-2.5">
-              <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight text-white sm:text-3xl">
-                <Users className="h-6 w-6 text-[#FC8019]" />
+              <h1 className="flex items-center gap-3 text-2xl font-bold tracking-tight text-white sm:text-3xl">
+                <GroupTableDotMatrix size="md" ordered={Boolean(group?.status === "ordered")} />
                 Group order
               </h1>
               {group ? (
@@ -769,14 +768,16 @@ export default function GroupOrderPage({
             {/* Start a new table */}
             <section className="glass-panel flex flex-col justify-between rounded-2xl p-6">
               <div>
-                <div className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-[#FC8019]/15 text-[#FC8019]">
-                  <Sparkles className="h-5 w-5" />
+                <div className="flex items-center gap-4">
+                  <GroupTableDotMatrix size="lg" />
+                  <div>
+                    <h2 className="text-lg font-semibold text-white">Start a new table</h2>
+                    <p className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">
+                      Friends join with a code, order from any kitchen, split dishes cleanly, and
+                      track live together.
+                    </p>
+                  </div>
                 </div>
-                <h2 className="mt-4 text-lg font-semibold text-white">Start a new table</h2>
-                <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-muted)]">
-                  Create a shared table in seconds. Share the code so friends can jump in, pick
-                  dishes from any open kitchen, split bills evenly, and track every order live.
-                </p>
 
                 {auth ? (
                   <div className="mt-4 rounded-xl border border-white/[0.08] bg-black/25 px-3.5 py-2.5 text-xs text-white/80">
@@ -1447,8 +1448,8 @@ export default function GroupOrderPage({
                 <section ref={trackerRef} className="space-y-4">
                   <div className="flex items-center justify-between">
                     <h2 className="text-base font-semibold text-white">Live order tracker</h2>
-                    <span className="inline-flex items-center gap-1.5 rounded-full border border-[#FC8019]/35 bg-[#FC8019]/12 px-2.5 py-0.5 text-[11px] font-medium text-[#FFD1B3]">
-                      <Users className="h-3 w-3" />
+                    <span className="inline-flex items-center gap-2 rounded-full border border-[#FC8019]/35 bg-[#FC8019]/12 px-2.5 py-1 text-[11px] font-medium text-[#FFD1B3]">
+                      <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#FC8019]" />
                       Group · {group.code}
                     </span>
                   </div>
