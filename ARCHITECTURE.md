@@ -34,7 +34,7 @@ flowchart TB
     end
 
     DB[("PostgreSQL (Neon / Supabase)")]
-    LLM["Gemini 2.5 Flash (Primary) / Groq Llama-3.3-70B (Fallback)"]
+    LLM["Gemini (3.5-flash-lite / 3.5-flash / 2.5-flash) → Groq (openai/gpt-oss-120b / 20b)"]
     WX["Open-Meteo Weather API (Keyless, 15-min cache)"]
 
     UI_CHAT & UI_CART & UI_HUD & UI_PAGES -->|"JWT / SSE"| CHAT & COMM & AUTH
@@ -114,13 +114,14 @@ erDiagram
 
 ## 4. Core Security Designs
 
-### 4.1 AP2-Inspired Sealed Confirmation (`backend/app/domain/confirmation.py`)
+### 4.1 Sealed Confirmation Pattern (Inspired by AP2)
+*Inspired by* — not a cryptographic implementation of — AP2 (which uses cryptographically signed mandates). Instead, this enforces a server-side SHA-256 hash-bound, single-use confirmation flow in PostgreSQL:
 - `cart_hash = SHA-256(canonical_json(user_id, restaurant_id, sorted[(dish_id, qty, unit_price)], delivery_address, total))`
 - 10-minute TTL (`expires_at`), `ensure_utc()` normalization (avoiding naive/aware bugs across SQLite & Postgres).
 - Inside `place_order_with_confirmation()`, `SELECT ... FOR UPDATE` locks the confirmation row, validates ownership/reuse/TTL *before* loading the cart (so replays on an empty cart still return `ERR_CONFIRMATION_REUSED`), re-runs `evaluate_cart_policy()` (catching mid-checkout profile updates), compares `cart_hash`, enforces `high_value_confirmed=True` when `total > 2000`, marks `used_at = now()`, inserts `Order`, and clears the cart atomically.
 
-### 4.2 CaMeL-Inspired 3-Layer Prompt-Injection Defense
-Grounded in Simon Willison's *Lethal Trifecta* and Google DeepMind's *CaMeL* separation of trusted control flow from untrusted data, neutralizing all 8 poisoned dataset descriptions (`R007`, `R023`, `R041`, `R058`, `R077`, `R096`, `R111`, `R118`):
+### 4.2 Untrusted-Data Isolation (Inspired by CaMeL)
+*Inspired by* — not a full implementation of — Google DeepMind's *CaMeL* (which uses dual privileged/quarantined LLMs and a custom capability-tracking interpreter). We borrow the core separation principle — isolating untrusted restaurant text from trusted control flow — to neutralize all 8 poisoned dataset descriptions (`R007`, `R023`, `R041`, `R058`, `R077`, `R096`, `R111`, `R118`):
 1. **Seed-time scanning:** `scan_description_for_injection()` flags all 8 venues with 0 false positives across the other 112 venues and synthesizes clean `safe_summary` taglines (`"{cuisine} restaurant in {city}."`).
 2. **Untrusted text isolation:** Raw `raw_description` is never returned in REST, MCP, or LLM responses; flagged venues emit sanitized `SECURITY_INTERCEPT` events for the UI Wiretap HUD.
 3. **Structural privilege removal:** `user_id` and `delivery_address` are absent from every MCP tool schema (`delivery_address` always comes from `profiles.address`), and `place_order` is withheld from the LLM inside Genie.

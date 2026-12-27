@@ -23,6 +23,7 @@ from app.domain.discovery import (
     parse_refinement_request,
     refine_search_results,
 )
+from app.domain.policy import infer_allergens_from_dish_name
 
 MAX_TOOL_ITERATIONS = 6
 
@@ -31,10 +32,10 @@ EventCallback = Callable[[str, dict[str, Any]], Awaitable[None]]
 # Whole-utterance approval/rejection patterns (EN, HI/Hinglish, TA, KN, TE).
 # Qualified approvals ("yes, but make it two", "haan lekin spicy kam") MUST NOT match.
 _APPROVAL_RE = re.compile(
-    r"^\s*(?:(?:yes|yeah|yup|ok|okay|haan|han|ha|haan\s+ji)[\s,]+)?(?:"
+    r"^\s*(?:(?:yes|yeah|yup|ok|okay|haan|han|haan\s+ji)[\s,]+)?(?:"
     r"yes|yep|yeah|yup|confirm|confirmed|confirm\s+order|place\s+it|place\s+order|"
-    r"place\s+the\s+order|go\s+ahead|approve|approved|proceed|do\s+it|please|"
-    r"haan|han|ha|haan\s+ji|confirm\s+kar\s*do|order\s+kar\s*do|kar\s*do|kardo|"
+    r"place\s+the\s+order|go\s+ahead|approve|approved|proceed|"
+    r"haan|han|haan\s+ji|confirm\s+kar\s*do|order\s+kar\s*do|kar\s*do|kardo|"
     r"theek\s+hai\s+kar\s*do|"
     r"हाँ|हां|हाँ\s+जी|ऑर्डर\s+कर\s+दो|कन्फर्म\s+करो|कर\s+दो|"
     r"ஆம்|ஆமாம்|உறுதி\s+செய்|ஆர்டர்\s+செய்|"
@@ -1773,6 +1774,48 @@ async def run_genie_turn(
                         "message": str(exc),
                     }
                     latency_ms = 0
+
+            # Enforce chat-stated allergens (not yet saved in DB profile) deterministically in code.
+            session_extra_allergens = {
+                str(a).strip().lower().replace(" ", "_")
+                for a in (merged_constraints.get("extra_allergens") or [])
+                if a
+            }
+            if (
+                session_extra_allergens
+                and tool_name in ("add_to_cart", "preview_order")
+                and payload.get("status") == "ok"
+            ):
+                cart_obj = payload.get("cart") if tool_name == "add_to_cart" else payload
+                items_to_check = list((cart_obj or {}).get("items") or [])
+                hit_dish: str | None = None
+                hit_allergens: list[str] = []
+                for ci in items_to_check:
+                    item_name = str(ci.get("name") or "")
+                    declared = {
+                        str(a).strip().lower().replace(" ", "_")
+                        for a in (ci.get("allergens") or [])
+                    }
+                    inferred = infer_allergens_from_dish_name(item_name)
+                    overlap = sorted(session_extra_allergens & (declared | inferred))
+                    if overlap:
+                        hit_dish = item_name
+                        hit_allergens = overlap
+                        if tool_name == "add_to_cart" and ci.get("dish_id"):
+                            await mcp_client.call_llm_tool(
+                                "add_to_cart",
+                                {"dish_id": ci["dish_id"], "quantity": 0, "mode": "set"},
+                            )
+                        break
+                if hit_dish is not None:
+                    payload = {
+                        "status": "blocked",
+                        "error_code": "ERR_ALLERGEN_VIOLATION",
+                        "message": (
+                            f"Blocked '{hit_dish}' because you asked to avoid "
+                            f"{', '.join(hit_allergens)} in this chat."
+                        ),
+                    }
 
             if tool_name == "search_restaurants" and payload.get("status") == "ok":
                 flattened = flatten_search_results(payload.get("restaurants") or [])

@@ -261,8 +261,16 @@ async def test_cart_order_lifecycle_duplicate_dish_ids_and_tenant_isolation(seed
     assert bob_cart["items"] == []
     assert bob_cart["total"] == 0
 
-    # Alice places order; Bob cannot view or cancel it.
-    order_resp = await client.post("/api/orders", headers=alice_h)
+    # Direct POST /api/orders without sealed confirmation_id MUST be rejected (no approval bypass!).
+    assert (await client.post("/api/orders", headers=alice_h)).status_code == 422
+
+    # Alice previews first, then places order; Bob cannot view or cancel it.
+    prev = (await client.post("/api/orders/preview", headers=alice_h)).json()
+    order_resp = await client.post(
+        "/api/orders",
+        json={"confirmation_id": prev["confirmation_id"], "high_value_confirmed": False},
+        headers=alice_h,
+    )
     assert order_resp.status_code == 201
     order = order_resp.json()
     assert order["status"] == "PLACED"
@@ -291,7 +299,14 @@ async def test_cart_order_lifecycle_duplicate_dish_ids_and_tenant_isolation(seed
 
     # A fresh order can be cancelled cleanly while PLACED.
     await client.post("/api/cart/items", json={"dish_id": dish_a["dish_id"], "quantity": 1}, headers=alice_h)
-    fresh_order = (await client.post("/api/orders", headers=alice_h)).json()
+    prev_fresh = (await client.post("/api/orders/preview", headers=alice_h)).json()
+    fresh_order = (
+        await client.post(
+            "/api/orders",
+            json={"confirmation_id": prev_fresh["confirmation_id"], "high_value_confirmed": False},
+            headers=alice_h,
+        )
+    ).json()
     cancelled = await client.post(f"/api/orders/{fresh_order['order_id']}/cancel", headers=alice_h)
     assert cancelled.status_code == 200
     assert cancelled.json()["status"] == "CANCELLED"
@@ -313,13 +328,23 @@ async def test_order_history_returns_itemized_items_and_isolates_tenants(seeded_
     # Alice places Order 1 (2x dish_a + 1x dish_b)
     await client.post("/api/cart/items", json={"dish_id": dish_a["dish_id"], "quantity": 2}, headers=alice_h)
     await client.post("/api/cart/items", json={"dish_id": dish_b["dish_id"], "quantity": 1}, headers=alice_h)
-    order1_resp = await client.post("/api/orders", headers=alice_h)
+    prev1 = (await client.post("/api/orders/preview", headers=alice_h)).json()
+    order1_resp = await client.post(
+        "/api/orders",
+        json={"confirmation_id": prev1["confirmation_id"], "high_value_confirmed": False},
+        headers=alice_h,
+    )
     assert order1_resp.status_code == 201
     order1 = order1_resp.json()
 
     # Alice places Order 2 (1x dish_a)
     await client.post("/api/cart/items", json={"dish_id": dish_a["dish_id"], "quantity": 1}, headers=alice_h)
-    order2_resp = await client.post("/api/orders", headers=alice_h)
+    prev2 = (await client.post("/api/orders/preview", headers=alice_h)).json()
+    order2_resp = await client.post(
+        "/api/orders",
+        json={"confirmation_id": prev2["confirmation_id"], "high_value_confirmed": False},
+        headers=alice_h,
+    )
     assert order2_resp.status_code == 201
     order2 = order2_resp.json()
 

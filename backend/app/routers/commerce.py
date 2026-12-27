@@ -13,7 +13,9 @@ from app.schemas.commerce import (
     CancelOrderRequest,
     CartResponse,
     CatalogSuggestionsResponse,
+    OrderPreviewResponse,
     OrderResponse,
+    PlaceOrderRequest,
     RestaurantDetailResponse,
     RestaurantSummaryResponse,
 )
@@ -32,9 +34,10 @@ from app.services.catalog_service import (
 from app.services.order_service import (
     OrderError,
     cancel_user_order,
+    create_order_preview,
     get_order_for_user_or_group_member,
     list_user_orders_with_shared_groups,
-    place_order_from_cart,
+    place_order_with_confirmation,
 )
 
 router = APIRouter(prefix="/api", tags=["commerce"])
@@ -144,13 +147,49 @@ async def empty_cart(
     await clear_user_cart(db, current_user.id)
 
 
+@router.post("/orders/preview", response_model=OrderPreviewResponse)
+async def preview_order(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> OrderPreviewResponse:
+    try:
+        confirmation, rest, eta, budget_warning, receipt = await create_order_preview(
+            db, current_user.profile
+        )
+        return OrderPreviewResponse(
+            confirmation_id=confirmation.id,
+            restaurant_id=rest.id,
+            restaurant_name=rest.name,
+            delivery_address=current_user.profile.address,
+            subtotal=confirmation.subtotal,
+            delivery_fee=confirmation.delivery_fee,
+            total=confirmation.total,
+            estimated_eta_minutes=eta,
+            requires_high_value_reconfirm=confirmation.requires_high_value_reconfirm,
+            expires_at=confirmation.expires_at,
+            budget_warning=budget_warning,
+            trust_receipt=receipt.to_dict(),
+        )
+    except OrderError as exc:
+        detail: dict[str, object] = {"code": exc.code, "message": exc.message}
+        if exc.safe_alternatives:
+            detail["safe_alternatives"] = exc.safe_alternatives
+        raise HTTPException(status_code=exc.status_code, detail=detail) from exc
+
+
 @router.post("/orders", response_model=OrderResponse, status_code=status.HTTP_201_CREATED)
 async def place_order(
+    payload: PlaceOrderRequest,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> OrderResponse:
     try:
-        return await place_order_from_cart(db, current_user.profile)
+        return await place_order_with_confirmation(
+            db,
+            current_user.profile,
+            confirmation_id=payload.confirmation_id,
+            high_value_confirmed=payload.high_value_confirmed,
+        )
     except OrderError as exc:
         detail: dict[str, object] = {"code": exc.code, "message": exc.message}
         if exc.safe_alternatives:

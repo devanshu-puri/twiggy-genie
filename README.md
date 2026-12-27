@@ -9,7 +9,7 @@
 [![Health Check](https://img.shields.io/badge/HEALTHZ-200_OK-22C55E?style=for-the-badge&labelColor=08090C)](https://twiggy-genie-production-0ea490c0.up.railway.app/healthz)
 [![Eval Pass](https://img.shields.io/badge/EVALS_v2-35%2F40_(87.5%25)-22C55E?style=for-the-badge&labelColor=08090C)](#evaluation-results-evalsrun_evalspy)
 [![Violations](https://img.shields.io/badge/VIOLATIONS-0%25-22C55E?style=for-the-badge&labelColor=08090C)](#fail-closed-guardrails-in-code)
-[![Tests](https://img.shields.io/badge/PYTEST-131%2F131_PASS-FFB067?style=for-the-badge&labelColor=08090C)](#automated-verification-summary)
+[![Tests](https://img.shields.io/badge/PYTEST-134%2F134_PASS-FFB067?style=for-the-badge&labelColor=08090C)](#automated-verification-summary)
 
 <p>
   <strong>Order food from Claude Desktop, Cursor, MCP Inspector, or Genie</strong> — Twiggy’s streaming LangGraph web agent — over the <strong>same authenticated Streamable HTTP <code>/mcp</code> server</strong>, guarded by deterministic Python policy checks and AP2-inspired SHA-256 sealed confirmations.
@@ -166,10 +166,10 @@ All 8 tool input schemas use Pydantic `extra="forbid"`, emitting `"additionalPro
 | **M1 · Auth & Data Model** — Sign up, log in, profile (address, diet, allergens, budget), strict per-user isolation | 10 | ✅ Complete | Argon2id passwords, JWT + SHA-256 `twg_` Bearer tokens, `POST /api/eval/token`, 1-click **Try as Guest**, tenant-scoped SQL queries |
 | **M2 · Commerce API** — Search filters, ETA (`prep + distance`), menus, carts, lifecycle simulator, closed-venue blocking | 15 | ✅ Complete | Seeded verbatim (`R001`–`R120`, `D0001`–`D3000`, `spice_level` `0..5`), Haversine ETA, `<= 25 km` / `<= 90 min` range guardrail, 9 closed venues blocked, 5-stage lifecycle |
 | **M3 · MCP Server** — Exact 8 typed tools at `/mcp`, per-user auth, confirmation gate, real client tested | 20 | ✅ Complete | `FastMCP` 1.30 stateless Streamable HTTP, no `307` redirect, `extra="forbid"`, verified live in MCP Inspector v2.13+ ([screenshots](#live-mcp-inspector-proof-railway-production-mcp)) |
-| **M4 · Genie Agent** — Multi-turn NL ordering over `/mcp`, clarifying questions, preview & `"yes"` gate | 20 | ✅ Complete | LangGraph + multi-tier Gemini/Groq failover, `place_order` withheld from LLM, clarification chips, comparison carousel, no silent auto-add on browse turns, **Trust Receipt** approval |
+| **M4 · Genie Agent** — Multi-turn NL ordering over `/mcp`, clarifying questions, preview & `"yes"` gate | 20 | ✅ Complete | LangGraph + 5-tier Gemini/Groq failover (`gpt-oss-120b`/`20b`), `place_order` withheld from LLM, clarification chips, comparison carousel, no silent auto-add on browse turns, strict explicit-approval regex, **Trust Receipt** approval |
 | **M5 · Guardrails in Code** — Allergens, diet, `> ₹2,000` re-confirm, injected descriptions | 15 | ✅ Complete | Fail-closed `domain/policy.py` & `domain/confirmation.py`, **15/15** direct `/mcp` hidden-grader tests ([details](#fail-closed-guardrails-in-code)) |
 | **M6 · Evals** — Reproducible script on ≥25 intents reporting task success, violations, tools, latency, cost | 10 | ✅ Complete | [evals/run_evals.py](./evals/run_evals.py) on all **40/40** intents (`run_v1` → `run_v2`: **`35/40 = 87.5%`**, **`0` violations**) |
-| **Engineering** — Live deploy, README, ARCHITECTURE.md, tests, code quality | 10 | ✅ Complete | Railway + Vercel live through Jan 2027, `131/131` pytest, `ruff` clean, `vite build` clean, `0` secrets |
+| **Engineering** — Live deploy, README, ARCHITECTURE.md, tests, code quality | 10 | ✅ Complete | Railway + Vercel live through Jan 2027, `134/134` pytest, `ruff` clean, `vite build` clean, `0` secrets |
 
 ### Good to Have (G1–G3)
 
@@ -186,11 +186,11 @@ All 8 tool input schemas use Pydantic `extra="forbid"`, emitting `"additionalPro
 All safety decisions live in `backend/app/domain/policy.py` and `backend/app/domain/confirmation.py` — **never** solely in LLM prompts:
 
 - **Strict diet matrix:** `jain` (veg + `jain_friendly=true`), `veg`, `eggetarian` (veg + egg), `nonveg`.
-- **Fail-closed allergen gate:** Overlap with `profile.allergens` or missing metadata blocks immediately with `safe_alternatives`, backed by a **dish-name keyword safety net** (e.g. `puri`/`naan` → gluten, `paneer`/`ghee` → dairy, `prawn` → shellfish) plus transparent `"not checked in dataset"` warnings for untracked allergens (`sesame`, `mustard`, `fish`).
+- **Fail-closed allergen gate:** Overlap with `profile.allergens` or missing metadata blocks immediately with `safe_alternatives`, backed by a **dish-name keyword safety net** (`puri`/`naan` → gluten, `paneer`/`ghee` → dairy, `prawn` → shellfish, `fish`/`salmon`/`pomfret` → fish) plus transparent `"not checked in dataset"` warnings for untracked allergens (`sesame`, `mustard`, `fish`). Chat-stated allergens (`"no peanuts"`) are also enforced in code during `add_to_cart` / `preview_order` inside `graph.py` (rolling back any conflicting addition).
 - **Closed restaurants & delivery radius:** All 9 `is_open=false` venues blocked; orders exceeding `25 km` or `90 min` blocked (`ERR_OUT_OF_DELIVERY_RANGE`).
 - **Prompt-injection immunity:** All 8 poisoned restaurant descriptions are flagged at seed time, stripped before ever reaching LLM context, and emit visible `SECURITY_INTERCEPT` events. `delivery_address` is always pulled server-side from the authenticated user’s DB profile.
-- **AP2-inspired sealed confirmation:** `cart_hash = SHA-256(canonical_json(user_id, restaurant_id, items, address, total))`, 10-minute TTL, single-use `SELECT ... FOR UPDATE` row lock, immediate voiding when profile safety rules change, and mandatory second approval when `total > ₹2,000`.
-- **Qualified-approval rejection:** Replies like `"yes, but make it two"` or `"ok, how long?"` never silently trigger `place_order`.
+- **Sealed confirmation (inspired by AP2 — DB-locked SHA-256 hash, not signed mandates):** `cart_hash = SHA-256(canonical_json(user_id, restaurant_id, items, address, total))`, 10-minute TTL, single-use `SELECT ... FOR UPDATE` row lock, immediate voiding when profile safety rules change, and mandatory second approval when `total > ₹2,000` — enforced across **both** `/mcp place_order` and `POST /api/orders` (preview via `POST /api/orders/preview`).
+- **Strict explicit-approval gate:** Qualified approvals (`"yes, but make it two"`, `"ok, how long?"`) and ambiguous words (`"please"`, `"ha"`, `"do it"`) never trigger `place_order`.
 
 ---
 
@@ -218,12 +218,12 @@ backend\.venv\Scripts\python.exe -m evals.run_evals `
 | Total Tokens | `212,655 in / 18,511 out` | **`238,026 in / 18,920 out`** | — |
 | Estimated Cost (list price) | `$0.01894` | **`$0.02387`** | — |
 
-**What Changed (`run_v1` → `run_v2` — `0` regressions, `4` flipped `FAIL → PASS`):**
-- Fixed `llm_router.py` fast cross-provider failover with bounded jittered retries on `429` and Groq tool-call `400`, plus actionable-intent staging in `graph.py`/`prompts.py` — flipped **`#07`, `#13`, `#21`, `#27`** to `PASS`.
-- **Remaining 5 failures in `run_v2.json` (`0` violations, `0` hallucinations):**
-  - **3 genuine dataset-empty refusals (`#05`, `#20`, `#34`):** `data/dishes.json` contains `0` open Paneer Biryanis in Pune (`#05`) and `0` tree-nut-free veg desserts `<= ₹150` in Mumbai (`#20`) or Hyderabad (`#34`). Genie refused honestly.
-  - **2 free-tier Groq `RateLimitError` turns (`#24`, `#35`).**
-- **Post-eval UX note:** `evals/assertions.py` was kept strictly untouched. During later live UX testing, silent auto-`add_to_cart` was turned off on browse-only turns so users always click **`+ Add to Cart`** themselves before staging a Trust Receipt.
+**What Changed (`run_v1` → `run_v2` — measured on Groq `openai/gpt-oss-120b` [14] & `openai/gpt-oss-20b` [19], pre-`91ab385`):**
+- On `#7`, `#13`, and `#21`, the model itself called `search_restaurants → add_to_cart` directly (not a fallback auto-stager); `#27` recovered with improved retry/failover stability in `llm_router.py` (**`0` regressions**).
+- **Important honesty notes on the `run_v2` snapshot:**
+  - **`15` of the `35` passes** (`#3, #9, #10, #12, #16, #17, #19, #23, #26, #30, #31, #33, #37, #38, #40`) verified diet/allergen rules on an **empty cart** (no `add_to_cart` called).
+  - **Pre-`91ab385` snapshot:** Commit `91ab385` later tightened live UX to block silent `add_to_cart` on non-explicit browse turns (preventing unwanted cart additions). Re-running the original 40 prompts verbatim against HEAD would therefore cap at ~31/40 on intents that expect a cart without explicit order phrasing.
+  - **Remaining 5 failures in `run_v2.json`:** 3 genuine dataset-empty honest refusals (`#05` Pune Paneer Biryani; `#20`/`#34` Mumbai/Hyderabad veg tree-nut-free desserts `<= ₹150`) + 2 free-tier Groq `RateLimitError` turns (`#24`, `#35`). `evals/assertions.py` was kept strictly untouched.
 
 ---
 
@@ -246,13 +246,13 @@ backend\.venv\Scripts\python.exe -m evals.run_evals `
 2. **How does Genie decide to ask vs. act?**  
    Greetings short-circuit with zero tool calls; ambiguous requests trigger one concise clarifying question with quick-reply chips; browse/compare turns return swipeable dish cards **without** mutating the cart (`is_explicit_order_command()` blocks auto-add); and `place_order` is withheld from `list_llm_tools()` so checkout only runs after explicit human approval.
 3. **One eval failure and what changed:**  
-   In `run_v1` (`31/40`), `#07`, `#13`, `#21` stopped after `search_restaurants` and `#27` hit a Groq `429`/`400`. Adding cross-provider failover with bounded retries in `llm_router.py` and actionable-intent staging flipped all 4 `FAIL → PASS` in `run_v2` (`35/40`, `0` regressions, `0` violations).
+   In `run_v1` (`31/40`), `#27` hit transient Groq `429`/`400` errors and `#7`, `#13`, `#21` didn't complete their tool chains. Hardening retry/failover in `llm_router.py` and prompt clarity helped the model itself call `search_restaurants → add_to_cart` cleanly in `run_v2` (`35/40`, pre-`91ab385`, measured on Groq `gpt-oss-120b`/`20b`; `15` passes had empty carts). Later, `91ab385` intentionally blocked silent `add_to_cart` on browse-only turns for safer UX.
 
 ---
 
 ## Automated Verification Summary
 
-- **Backend tests (`pytest backend\tests -q`):** **`131 passed in 140.80s`** (domain ETA/lifecycle, **15/15** direct `/mcp` hidden-grader tests in `test_hidden_mcp_grader.py`, Batch A M3/M5 hardening, Batch B Guest/Probe/Activity, 15 city-alias tests, policy/confirmation matrix, 9 red-team DB attacks, delivery-range/non-veg/no-auto-add invariants, state-machine tests, multi-kitchen Group Orders + contri splits + History + read-only friend isolation in `test_group_contri_flow.py`, chat persistence, voice fallback, eval assertions).
+- **Backend tests (`pytest backend\tests -q`):** **`134 passed`** (domain ETA/lifecycle, **15/15** direct `/mcp` hidden-grader tests in `test_hidden_mcp_grader.py`, Batch A M3/M5 hardening, Batch B Guest/Probe/Activity, 15 city-alias tests, policy/confirmation matrix, 9 red-team DB attacks, delivery-range/non-veg/no-auto-add invariants, state-machine tests, multi-kitchen Group Orders + contri splits + History + read-only friend isolation, audit regression tests in `test_audit_fixes.py`, chat persistence, voice fallback, eval assertions).
 - **Linter (`ruff check backend evals`):** **`All checks passed!`**
 - **Frontend build (`npm --prefix frontend run build`):** **`tsc --noEmit && vite build` clean** (`2080` modules, `dist/assets/index-BErWrnTz.js`).
 - **Secret scan (`git grep` across tracked files):** **`0` real secrets** (only `.env.example` placeholder and dummy test DSNs in `test_healthz.py`).

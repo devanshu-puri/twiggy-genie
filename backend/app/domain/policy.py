@@ -42,6 +42,13 @@ DISH_NAME_ALLERGEN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         "tree_nut",
         re.compile(r"\b(?:almond|cashew|pistachio|walnut)\b", re.IGNORECASE),
     ),
+    (
+        "fish",
+        re.compile(
+            r"\b(?:fish|salmon|tuna|rohu|hilsa|pomfret|surmai|mackerel|sardine|basa)\b",
+            re.IGNORECASE,
+        ),
+    ),
 )
 
 

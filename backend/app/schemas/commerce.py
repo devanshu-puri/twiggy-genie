@@ -131,3 +131,23 @@ class CatalogSuggestionsResponse(BaseModel):
     diet: str
     row1: list[str]
     row2: list[str]
+
+
+class PlaceOrderRequest(BaseModel):
+    confirmation_id: str = Field(..., min_length=1, max_length=64)
+    high_value_confirmed: bool = False
+
+
+class OrderPreviewResponse(BaseModel):
+    confirmation_id: str
+    restaurant_id: str
+    restaurant_name: str
+    delivery_address: str
+    subtotal: int
+    delivery_fee: int
+    total: int
+    estimated_eta_minutes: int
+    requires_high_value_reconfirm: bool
+    expires_at: datetime
+    budget_warning: str | None = None
+    trust_receipt: dict[str, Any]
