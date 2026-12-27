@@ -297,6 +297,19 @@ backend\.venv\Scripts\python.exe -m evals.run_evals `
 - **Open/Closed Enforcement:** Dataset `is_open: false` (9 venues) is authoritative for blocking orders at any hour; `open_hours` drives IST late-night suggestions.
 - **AP2-Inspired Sealed Confirmation:** Implements canonical SHA-256 cart hashing, 10-minute TTL, and single-use `SELECT ... FOR UPDATE` row locking; does not claim external AP2 network integration.
 
+---
+
+## AI Usage Log
+
+Built with AI coding assistance (Antigravity / Gemini) under human review — every guardrail, API contract, test suite, and live eval run was verified manually before committing.
+
+| Stage | How AI Was Used | Human Review / Fix Applied |
+| :--- | :--- | :--- |
+| **Schema & Seeding** | Drafted async SQLAlchemy models & batch upsert seeder for 120 venues / 3,000 dishes. | Verified `spice_level=0`, 9 closed kitchens, 8 prompt injections, and `MissingGreenlet` eager loading (`pytest` green). |
+| **Remote `/mcp` & Policy** | Implemented `FastMCP` Streamable HTTP server, `domain/policy.py`, and `domain/confirmation.py`. | Caught `StreamableHTTPSessionManager` single-run limit, eliminated `307` redirects, fixed naive/aware UTC expiry on SQLite, and verified live in MCP Inspector v2.13+. |
+| **Agent & Evals** | Wired LangGraph over `/mcp`, multi-tier Gemini/Groq failover, and `evals/run_evals.py`. | Diagnosed `run_v1` failures (`31/40`), hardened retries + actionable staging → `run_v2` (`35/40`, `0` violations), and kept 3 dataset-empty intents honestly reported. |
+| **Frontend & UX** | Built React 19 + Tailwind v4 UI, Trust Receipt, Browse, Connect AI, animated Break-It Lab, and Group Orders. | Caught & fixed non-veg regex diet flip, mobile scroll bleed, delivery-radius drift, cancelled-order receipt sync, and multi-kitchen group visibility via live Incognito testing. |
+
 <div align="center">
   <sub>Built for India AI Open — Round 2 (AI Engineer &#183; Build) &#183; <em>"Genie you can trust with your wallet."</em></sub>
 </div>
