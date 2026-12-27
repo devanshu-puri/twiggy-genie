@@ -34,6 +34,7 @@ class GroupSession(Base):
     )
     city: Mapped[str] = mapped_column(String(64), default="Bengaluru", nullable=False)
     order_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    order_ids: Mapped[list[str]] = mapped_column(PortableJSON, nullable=False, default=list)
     status: Mapped[str] = mapped_column(String(16), default="open", nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(

@@ -90,6 +90,7 @@ def _order_to_response(order: Order, restaurant_name: str) -> OrderResponse:
         cancelled_at=order.cancelled_at,
         items=items_out,
         timeline=timeline_out,
+        group_info=order.group_meta,
     )
 
 

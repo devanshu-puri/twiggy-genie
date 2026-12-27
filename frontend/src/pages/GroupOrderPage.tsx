@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   Check,
   CheckCircle2,
+  Clock,
   Copy,
   Link2,
   Minus,
@@ -13,11 +14,12 @@ import {
   Trash2,
   UserPlus,
   Users,
-  UtensilsCrossed,
   X,
 } from "lucide-react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import AppHeader from "../components/AppHeader";
 import CuisineDotIcon from "../components/CuisineDotIcon";
+import OrderStageDotMatrix from "../components/OrderStageDotMatrix";
 import {
   ALLERGENS,
   DIETS,
@@ -26,14 +28,17 @@ import {
   clearGroupItems,
   createGroup,
   fetchGroup,
+  fetchGroupLiveOrders,
   fetchGroupMenu,
   fetchGroupRestaurants,
   getApiBaseUrl,
   joinGroup,
   removeGroupItem,
+  splitGroupEvenly,
   updateGroupItem,
   type DietType,
   type GroupItem,
+  type GroupLiveOrder,
   type GroupMenuDish,
   type GroupRestaurantMenu,
   type GroupRestaurantSummary,
@@ -67,6 +72,25 @@ const ALLERGEN_LABELS: Record<string, string> = {
 
 function humanAllergen(key: string): string {
   return ALLERGEN_LABELS[key] ?? key.replace(/_/g, " ");
+}
+
+function humanStatus(status: string): string {
+  switch (status) {
+    case "PLACED":
+      return "Order placed";
+    case "ACCEPTED":
+      return "Kitchen accepted";
+    case "PREPARING":
+      return "Preparing";
+    case "OUT_FOR_DELIVERY":
+      return "On the way";
+    case "DELIVERED":
+      return "Delivered";
+    case "CANCELLED":
+      return "Cancelled";
+    default:
+      return status.replace(/_/g, " ");
+  }
 }
 
 function spiceLabel(level: number): string {
@@ -105,7 +129,9 @@ export default function GroupOrderPage({
   onGuestLogin,
   onNavigate,
 }: Props) {
+  const reducedMotion = Boolean(useReducedMotion());
   const [group, setGroup] = useState<GroupSnapshot | null>(null);
+  const [liveOrders, setLiveOrders] = useState<GroupLiveOrder[]>([]);
   const [liveConnected, setLiveConnected] = useState(false);
 
   // Join / Add friend form state
@@ -113,12 +139,14 @@ export default function GroupOrderPage({
   const [displayName, setDisplayName] = useState("");
   const [diet, setDiet] = useState<DietType>("veg");
   const [allergens, setAllergens] = useState<string[]>([]);
+  const [showCustomJoinFields, setShowCustomJoinFields] = useState(false);
   const [showAddFriend, setShowAddFriend] = useState(false);
 
   // Who is currently acting/ordering on this device
   const [activeMemberId, setActiveMemberId] = useState("");
+  const [addMode, setAddMode] = useState<"solo" | "split_all">("solo");
 
-  // Menu picker state
+  // Menu picker state (multi-kitchen browsing NEVER clears the table!)
   const [kitchens, setKitchens] = useState<GroupRestaurantSummary[]>([]);
   const [kitchenQuery, setKitchenQuery] = useState("");
   const [selectedKitchenId, setSelectedKitchenId] = useState<string | null>(null);
@@ -140,23 +168,21 @@ export default function GroupOrderPage({
   const [error, setError] = useState<string | null>(null);
 
   const eventSourceRef = useRef<EventSource | null>(null);
+  const trackerRef = useRef<HTMLDivElement | null>(null);
 
   const rememberKey = (code: string) => `twiggy_group_me_${code.toUpperCase()}`;
 
-  const pickDefaultMember = useCallback(
-    (snap: GroupSnapshot, currentId: string) => {
-      if (currentId && snap.members.some((m) => m.id === currentId)) return currentId;
-      try {
-        const saved = sessionStorage.getItem(rememberKey(snap.code));
-        if (saved && snap.members.some((m) => m.id === saved)) return saved;
-      } catch {
-        // ignore storage errors
-      }
-      if (snap.viewer_is_host && snap.host_member_id) return snap.host_member_id;
-      return snap.members[0]?.id ?? "";
-    },
-    [],
-  );
+  const pickDefaultMember = useCallback((snap: GroupSnapshot, currentId: string) => {
+    if (currentId && snap.members.some((m) => m.id === currentId)) return currentId;
+    try {
+      const saved = sessionStorage.getItem(rememberKey(snap.code));
+      if (saved && snap.members.some((m) => m.id === saved)) return saved;
+    } catch {
+      // ignore storage errors
+    }
+    if (snap.viewer_is_host && snap.host_member_id) return snap.host_member_id;
+    return snap.members[0]?.id ?? "";
+  }, []);
 
   const loadRoom = useCallback(
     async (code: string) => {
@@ -165,7 +191,7 @@ export default function GroupOrderPage({
         setGroup(snap);
         setActiveMemberId((cur) => pickDefaultMember(snap, cur));
         if (snap.restaurant_id) {
-          setSelectedKitchenId(snap.restaurant_id);
+          setSelectedKitchenId((cur) => cur ?? snap.restaurant_id);
         }
         setError(null);
       } catch (err) {
@@ -180,6 +206,7 @@ export default function GroupOrderPage({
       void loadRoom(codeFromRoute);
     } else {
       setGroup(null);
+      setLiveOrders([]);
       setSelectedKitchenId(null);
       setMenu(null);
     }
@@ -209,9 +236,6 @@ export default function GroupOrderPage({
             prev && prev.code === snap.code ? prev.viewer_is_host : snap.viewer_is_host,
         }));
         setActiveMemberId((cur) => pickDefaultMember(snap, cur));
-        if (snap.restaurant_id) {
-          setSelectedKitchenId(snap.restaurant_id);
-        }
       } catch {
         // Ignore malformed SSE frame
       }
@@ -223,9 +247,43 @@ export default function GroupOrderPage({
     };
   }, [group?.code, pickDefaultMember]);
 
-  // Load kitchens when table is open and not locked to a restaurant yet.
+  // Inline live order tracker polling directly inside this Group Order page (no redirect!).
   useEffect(() => {
-    if (!group?.code || group.status !== "open" || group.restaurant_id) return;
+    if (!group?.code || group.status !== "ordered") {
+      setLiveOrders([]);
+      return;
+    }
+    let cancelled = false;
+    let timer: number | undefined;
+
+    const poll = async () => {
+      try {
+        const list = await fetchGroupLiveOrders(group.code);
+        if (cancelled) return;
+        setLiveOrders(list);
+        const stillRunning = list.some(
+          (o) => o.status !== "DELIVERED" && o.status !== "CANCELLED",
+        );
+        if (stillRunning) {
+          timer = window.setTimeout(() => void poll(), 4000);
+        }
+      } catch {
+        if (!cancelled) {
+          timer = window.setTimeout(() => void poll(), 6000);
+        }
+      }
+    };
+
+    void poll();
+    return () => {
+      cancelled = true;
+      if (timer) window.clearTimeout(timer);
+    };
+  }, [group?.code, group?.status]);
+
+  // Always load open kitchens while the table is open so users can switch freely & keep items!
+  useEffect(() => {
+    if (!group?.code || group.status !== "open") return;
     let cancelled = false;
     void (async () => {
       try {
@@ -240,12 +298,11 @@ export default function GroupOrderPage({
     return () => {
       cancelled = true;
     };
-  }, [group?.code, group?.status, group?.restaurant_id, kitchenQuery]);
+  }, [group?.code, group?.status, group?.items.length, kitchenQuery]);
 
-  // Load selected or locked kitchen's menu annotated with safety checks for the active member.
-  const effectiveKitchenId = group?.restaurant_id ?? selectedKitchenId;
+  // Load selected kitchen's menu annotated with safety checks for the active member.
   useEffect(() => {
-    if (!group?.code || !effectiveKitchenId || group.status !== "open") {
+    if (!group?.code || !selectedKitchenId || group.status !== "open") {
       setMenu(null);
       return;
     }
@@ -253,7 +310,7 @@ export default function GroupOrderPage({
     setLoadingMenu(true);
     void (async () => {
       try {
-        const resp = await fetchGroupMenu(group.code, effectiveKitchenId, {
+        const resp = await fetchGroupMenu(group.code, selectedKitchenId, {
           memberId: activeMemberId || undefined,
         });
         if (!cancelled) setMenu(resp);
@@ -266,7 +323,7 @@ export default function GroupOrderPage({
     return () => {
       cancelled = true;
     };
-  }, [group?.code, group?.status, effectiveKitchenId, activeMemberId, group?.members.length]);
+  }, [group?.code, group?.status, selectedKitchenId, activeMemberId, group?.members.length]);
 
   const activeMember = useMemo(
     () => group?.members.find((m) => m.id === activeMemberId) ?? null,
@@ -305,9 +362,6 @@ export default function GroupOrderPage({
           ? Boolean(snap.viewer_is_host || prev.viewer_is_host)
           : snap.viewer_is_host,
     }));
-    if (snap.restaurant_id) {
-      setSelectedKitchenId(snap.restaurant_id);
-    }
   };
 
   const handleCopy = async (kind: "code" | "link") => {
@@ -344,24 +398,41 @@ export default function GroupOrderPage({
     }
   };
 
-  const handleJoin = async (e: FormEvent) => {
+  const handleJoin = async (e: FormEvent, isAddFriendForm = false) => {
     e.preventDefault();
     const targetCode = (group?.code ?? joinCode).trim().toUpperCase();
-    if (!targetCode || !displayName.trim()) return;
+    if (!targetCode) return;
+
+    const useProfileDirectly = Boolean(auth && !isAddFriendForm && !showCustomJoinFields);
+    if (!useProfileDirectly && !displayName.trim()) {
+      setError("Enter your name to join this table.");
+      return;
+    }
+
     setBusy(true);
     setError(null);
     try {
-      const snap = await joinGroup(targetCode, {
-        display_name: displayName.trim(),
-        diet,
-        allergens,
-      });
+      const snap = await joinGroup(
+        targetCode,
+        useProfileDirectly
+          ? {}
+          : {
+              display_name: displayName.trim(),
+              diet,
+              allergens,
+            },
+        useProfileDirectly ? auth?.token : undefined,
+      );
       applySnapshot(snap);
-      const newest = snap.members[snap.members.length - 1];
-      if (newest) {
-        setActiveMemberId(newest.id);
+      const me = useProfileDirectly
+        ? snap.members.find(
+            (m) => m.display_name.toLowerCase() === (auth?.user.name ?? "").toLowerCase(),
+          ) ?? snap.members[snap.members.length - 1]
+        : snap.members[snap.members.length - 1];
+      if (me) {
+        setActiveMemberId(me.id);
         try {
-          sessionStorage.setItem(rememberKey(snap.code), newest.id);
+          sessionStorage.setItem(rememberKey(snap.code), me.id);
         } catch {
           // ignore
         }
@@ -369,7 +440,8 @@ export default function GroupOrderPage({
       setDisplayName("");
       setAllergens([]);
       setShowAddFriend(false);
-      setMessage(`${newest?.display_name ?? "Friend"} joined the table!`);
+      setShowCustomJoinFields(false);
+      setMessage(`${me?.display_name ?? "You"} joined Table ${snap.code}!`);
       if (!codeFromRoute) onNavigate(`/group/${snap.code}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't join that table.");
@@ -384,7 +456,15 @@ export default function GroupOrderPage({
     setError(null);
     setMessage(null);
     try {
-      const participants = sharedIds && sharedIds.length > 0 ? sharedIds : [activeMember.id];
+      let participants = sharedIds && sharedIds.length > 0 ? sharedIds : [activeMember.id];
+      if (!sharedIds && addMode === "split_all" && group.members.length >= 2) {
+        const eligible = group.members
+          .filter((m) => dish.member_checks[m.id]?.safe !== false)
+          .map((m) => m.id);
+        if (eligible.length > 0) {
+          participants = eligible;
+        }
+      }
       const snap = await addGroupItem(group.code, {
         member_id: activeMember.id,
         dish_id: dish.dish_id,
@@ -407,14 +487,31 @@ export default function GroupOrderPage({
     }
   };
 
+  const handleSplitAllEvenly = async () => {
+    if (!group) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const snap = await splitGroupEvenly(group.code);
+      applySnapshot(snap);
+      setMessage("Split every dish evenly across everyone who can safely eat it!");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not split the bill right now.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const openSplitPicker = (dish: GroupMenuDish) => {
     if (!group || !activeMember) return;
     if (openSplitDishId === dish.dish_id) {
       setOpenSplitDishId(null);
       return;
     }
-    const defaultIds = [activeMember.id];
-    setSplitSelection(defaultIds);
+    const defaultIds = group.members
+      .filter((m) => dish.member_checks[m.id]?.safe !== false)
+      .map((m) => m.id);
+    setSplitSelection(defaultIds.length > 0 ? defaultIds : [activeMember.id]);
     setOpenSplitDishId(dish.dish_id);
   };
 
@@ -454,9 +551,6 @@ export default function GroupOrderPage({
           : await updateGroupItem(group.code, item.id, { quantity: nextQty });
       applySnapshot(snap);
       setConfirmStep(0);
-      if (!snap.restaurant_id) {
-        setSelectedKitchenId(null);
-      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not update quantity.");
     } finally {
@@ -464,23 +558,17 @@ export default function GroupOrderPage({
     }
   };
 
-  const handleSwitchKitchen = async () => {
+  const handleClearTable = async () => {
     if (!group || !auth) return;
-    if (group.items.length === 0) {
-      setSelectedKitchenId(null);
-      return;
-    }
     setBusy(true);
     setError(null);
     try {
       const snap = await clearGroupItems(group.code, auth.token);
       applySnapshot(snap);
-      setSelectedKitchenId(null);
-      setMenu(null);
       setConfirmStep(0);
-      setMessage("Cleared the table so you can pick a new kitchen.");
+      setMessage("Cleared all dishes from the table.");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not switch kitchens.");
+      setError(err instanceof Error ? err.message : "Could not clear the table.");
     } finally {
       setBusy(false);
     }
@@ -498,7 +586,15 @@ export default function GroupOrderPage({
       const snap = await checkoutGroupOrder(group.code, auth.token, secondConfirm);
       applySnapshot(snap);
       setConfirmStep(0);
-      setMessage(`Order placed at ${snap.restaurant_name}! Here's what everyone owes.`);
+      const count = snap.kitchens?.length ?? 1;
+      setMessage(
+        count > 1
+          ? `Placed ${count} kitchen orders! Track them live below.`
+          : `Order placed at ${snap.restaurant_name}! Track it live below.`,
+      );
+      window.setTimeout(() => {
+        trackerRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }, 150);
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Could not place the group order.";
       if (/over ₹2,000/i.test(msg)) {
@@ -515,6 +611,7 @@ export default function GroupOrderPage({
   const deliveryFee = group?.delivery_fee ?? 0;
   const isHost = Boolean(group?.viewer_is_host);
   const isOrdered = group?.status === "ordered";
+  const kitchenCount = group?.kitchens?.length ?? (group?.restaurant_id ? 1 : 0);
 
   return (
     <div className="flex min-h-dvh flex-col">
@@ -542,8 +639,8 @@ export default function GroupOrderPage({
               ) : null}
             </div>
             <p className="mt-1 text-sm text-[var(--text-muted)]">
-              Order together from one kitchen. Everyone&apos;s diet and allergies are checked
-              automatically.
+              Order from one or more kitchens together. Everyone&apos;s diet and allergies are
+              checked automatically.
             </p>
           </div>
 
@@ -581,7 +678,11 @@ export default function GroupOrderPage({
         {error ? (
           <div className="mb-4 flex items-start justify-between gap-3 rounded-xl border border-red-400/30 bg-red-500/10 px-4 py-2.5 text-xs text-red-200">
             <span>{error}</span>
-            <button type="button" onClick={() => setError(null)} className="cursor-pointer opacity-70 hover:opacity-100">
+            <button
+              type="button"
+              onClick={() => setError(null)}
+              className="cursor-pointer opacity-70 hover:opacity-100"
+            >
               <X className="h-3.5 w-3.5" />
             </button>
           </div>
@@ -589,7 +690,11 @@ export default function GroupOrderPage({
         {message ? (
           <div className="mb-4 flex items-start justify-between gap-3 rounded-xl border border-emerald-400/30 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-200">
             <span>{message}</span>
-            <button type="button" onClick={() => setMessage(null)} className="cursor-pointer opacity-70 hover:opacity-100">
+            <button
+              type="button"
+              onClick={() => setMessage(null)}
+              className="cursor-pointer opacity-70 hover:opacity-100"
+            >
               <X className="h-3.5 w-3.5" />
             </button>
           </div>
@@ -606,9 +711,8 @@ export default function GroupOrderPage({
                 </div>
                 <h2 className="mt-4 text-lg font-semibold text-white">Start a new table</h2>
                 <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-muted)]">
-                  Create a shared table in seconds. You&apos;ll get an invite link for friends to
-                  join, pick their own food, or split dishes together — and one clear bill at the
-                  end.
+                  Create a shared table in seconds. Share the code so friends can jump in, pick
+                  dishes from any open kitchen, split bills evenly, and track every order live.
                 </p>
 
                 {auth ? (
@@ -661,14 +765,16 @@ export default function GroupOrderPage({
               </div>
             </section>
 
-            {/* Join a friend's table */}
+            {/* Join a friend's table — code-only when signed in! */}
             <section className="glass-panel rounded-2xl p-6">
               <h2 className="text-lg font-semibold text-white">Join a friend&apos;s table</h2>
               <p className="mt-1 text-xs text-[var(--text-muted)]">
-                Enter the table code and tell us what you eat so we can flag safe dishes for you.
+                {auth && !showCustomJoinFields
+                  ? "Just enter the table code — we'll use your saved profile automatically."
+                  : "Enter the table code and tell us what you eat so we can flag safe dishes for you."}
               </p>
 
-              <form onSubmit={(e) => void handleJoin(e)} className="mt-4 space-y-3.5">
+              <form onSubmit={(e) => void handleJoin(e, false)} className="mt-4 space-y-3.5">
                 <div>
                   <label className="mb-1 block text-[11px] font-medium text-white/70">
                     Table code
@@ -682,70 +788,102 @@ export default function GroupOrderPage({
                     className="w-full rounded-xl border border-white/12 bg-black/30 px-3.5 py-2.5 font-mono text-sm uppercase text-white placeholder:font-sans placeholder:text-white/30"
                   />
                 </div>
-                <div>
-                  <label className="mb-1 block text-[11px] font-medium text-white/70">
-                    Your name
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="e.g. Priya"
-                    value={displayName}
-                    onChange={(e) => setDisplayName(e.target.value)}
-                    className="w-full rounded-xl border border-white/12 bg-black/30 px-3.5 py-2.5 text-sm text-white placeholder:text-white/30"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1.5 block text-[11px] font-medium text-white/70">
-                    What do you eat?
-                  </label>
-                  <div className="grid grid-cols-4 gap-1.5">
-                    {DIETS.map((d) => (
+
+                {auth && !showCustomJoinFields ? (
+                  <div className="flex items-center justify-between rounded-xl border border-white/[0.08] bg-black/25 px-3.5 py-2.5 text-xs">
+                    <span className="text-white/80">
+                      Joining as <span className="font-semibold text-white">{auth.user.name}</span>{" "}
+                      · {DIET_LABELS[auth.user.profile.diet]}
+                      {auth.user.profile.allergens.length > 0
+                        ? ` · No ${auth.user.profile.allergens.map(humanAllergen).join(", ")}`
+                        : ""}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowCustomJoinFields(true)}
+                      className="shrink-0 cursor-pointer text-[11px] text-[#FFB088] hover:underline"
+                    >
+                      Change
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    <div>
+                      <label className="mb-1 block text-[11px] font-medium text-white/70">
+                        Your name
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        placeholder="e.g. Priya"
+                        value={displayName}
+                        onChange={(e) => setDisplayName(e.target.value)}
+                        className="w-full rounded-xl border border-white/12 bg-black/30 px-3.5 py-2.5 text-sm text-white placeholder:text-white/30"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1.5 block text-[11px] font-medium text-white/70">
+                        What do you eat?
+                      </label>
+                      <div className="grid grid-cols-4 gap-1.5">
+                        {DIETS.map((d) => (
+                          <button
+                            key={d}
+                            type="button"
+                            onClick={() => setDiet(d)}
+                            className={`cursor-pointer rounded-xl border py-2 text-xs font-medium transition ${
+                              diet === d
+                                ? "border-[#FC8019]/70 bg-[#FC8019]/18 text-[#FFD1B3]"
+                                : "border-white/10 bg-white/[0.04] text-[var(--text-muted)] hover:border-white/20"
+                            }`}
+                          >
+                            {DIET_LABELS[d]}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div>
+                      <label className="mb-1.5 block text-[11px] font-medium text-white/70">
+                        Any allergies? <span className="text-white/35">(optional)</span>
+                      </label>
+                      <div className="flex flex-wrap gap-1.5">
+                        {ALLERGENS.map((item) => {
+                          const active = allergens.includes(item);
+                          return (
+                            <button
+                              key={item}
+                              type="button"
+                              onClick={() =>
+                                setAllergens((prev) =>
+                                  prev.includes(item)
+                                    ? prev.filter((a) => a !== item)
+                                    : [...prev, item],
+                                )
+                              }
+                              className={`cursor-pointer rounded-full border px-3 py-1 text-xs transition ${
+                                active
+                                  ? "border-red-400/50 bg-red-500/18 text-red-200"
+                                  : "border-white/10 bg-white/[0.04] text-[var(--text-muted)] hover:border-white/20"
+                              }`}
+                            >
+                              {humanAllergen(item)}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                    {auth ? (
                       <button
-                        key={d}
                         type="button"
-                        onClick={() => setDiet(d)}
-                        className={`cursor-pointer rounded-xl border py-2 text-xs font-medium transition ${
-                          diet === d
-                            ? "border-[#FC8019]/70 bg-[#FC8019]/18 text-[#FFD1B3]"
-                            : "border-white/10 bg-white/[0.04] text-[var(--text-muted)] hover:border-white/20"
-                        }`}
+                        onClick={() => setShowCustomJoinFields(false)}
+                        className="cursor-pointer text-[11px] text-white/55 hover:text-white"
                       >
-                        {DIET_LABELS[d]}
+                        ← Use my saved profile ({auth.user.name}) instead
                       </button>
-                    ))}
-                  </div>
-                </div>
-                <div>
-                  <label className="mb-1.5 block text-[11px] font-medium text-white/70">
-                    Any allergies? <span className="text-white/35">(optional)</span>
-                  </label>
-                  <div className="flex flex-wrap gap-1.5">
-                    {ALLERGENS.map((item) => {
-                      const active = allergens.includes(item);
-                      return (
-                        <button
-                          key={item}
-                          type="button"
-                          onClick={() =>
-                            setAllergens((prev) =>
-                              prev.includes(item)
-                                ? prev.filter((a) => a !== item)
-                                : [...prev, item],
-                            )
-                          }
-                          className={`cursor-pointer rounded-full border px-3 py-1 text-xs transition ${
-                            active
-                              ? "border-red-400/50 bg-red-500/18 text-red-200"
-                              : "border-white/10 bg-white/[0.04] text-[var(--text-muted)] hover:border-white/20"
-                          }`}
-                        >
-                          {humanAllergen(item)}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
+                    ) : null}
+                  </>
+                )}
+
                 <button
                   type="submit"
                   disabled={busy}
@@ -825,7 +963,7 @@ export default function GroupOrderPage({
 
               {showAddFriend && !isOrdered ? (
                 <form
-                  onSubmit={(e) => void handleJoin(e)}
+                  onSubmit={(e) => void handleJoin(e, true)}
                   className="mt-4 grid grid-cols-1 gap-3 border-t border-white/10 pt-4 sm:grid-cols-2"
                 >
                   <input
@@ -889,7 +1027,7 @@ export default function GroupOrderPage({
               ) : null}
             </section>
 
-            {/* Ordered confirmation banner */}
+            {/* Ordered banner */}
             {isOrdered ? (
               <section className="rounded-2xl border border-emerald-400/35 bg-emerald-500/10 p-5">
                 <div className="flex flex-wrap items-center justify-between gap-3">
@@ -898,31 +1036,33 @@ export default function GroupOrderPage({
                     <div>
                       <h2 className="text-base font-semibold text-white">Group order placed!</h2>
                       <p className="mt-0.5 text-xs text-emerald-100/85">
-                        Ordered from{" "}
-                        <span className="font-semibold text-white">{group.restaurant_name}</span>.
-                        Everyone&apos;s final share is locked in the bill below.
+                        {kitchenCount > 1
+                          ? `${kitchenCount} kitchens are preparing your table's order.`
+                          : `Ordered from ${group.restaurant_name}.`}{" "}
+                        Live tracking is right below — and tagged{" "}
+                        <span className="font-semibold text-white">Group</span> in Orders.
                       </p>
                     </div>
                   </div>
-                  {isHost ? (
-                    <button
-                      type="button"
-                      onClick={() => onNavigate("/")}
-                      className="cursor-pointer rounded-full bg-emerald-500 px-4 py-2 text-xs font-semibold text-black hover:bg-emerald-400"
-                    >
-                      Track live order
-                    </button>
-                  ) : null}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      trackerRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })
+                    }
+                    className="cursor-pointer rounded-full bg-emerald-500 px-4 py-2 text-xs font-semibold text-black hover:bg-emerald-400"
+                  >
+                    Live tracker ↓
+                  </button>
                 </div>
               </section>
             ) : null}
 
             {/* Main 2-column workspace */}
             <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1.18fr_0.82fr]">
-              {/* LEFT: Kitchen & Visual Menu Picker */}
+              {/* LEFT: Kitchen & Visual Menu Picker OR Inline Live Order Tracker */}
               {!isOrdered ? (
                 <section className="glass-panel rounded-2xl p-5">
-                  {!effectiveKitchenId ? (
+                  {!selectedKitchenId ? (
                     <>
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div>
@@ -930,7 +1070,8 @@ export default function GroupOrderPage({
                             Pick a kitchen in {group.city ?? "your city"}
                           </h2>
                           <p className="text-xs text-[var(--text-muted)]">
-                            Everyone at this table orders from the same kitchen for one delivery.
+                            Add dishes from as many kitchens as you like — your table items stay
+                            saved.
                           </p>
                         </div>
                       </div>
@@ -955,11 +1096,22 @@ export default function GroupOrderPage({
                               setSelectedKitchenId(k.restaurant_id);
                               setDishQuery("");
                             }}
-                            className="flex cursor-pointer items-center gap-3 rounded-2xl border border-white/[0.08] bg-[#121215] p-3 text-left transition hover:border-[#FC8019]/40 hover:bg-[#17171c]"
+                            className={`flex cursor-pointer items-center gap-3 rounded-2xl border p-3 text-left transition ${
+                              k.is_table_restaurant
+                                ? "border-[#FC8019]/40 bg-[#FC8019]/[0.07] hover:border-[#FC8019]/65"
+                                : "border-white/[0.08] bg-[#121215] hover:border-[#FC8019]/40 hover:bg-[#17171c]"
+                            }`}
                           >
                             <CuisineDotIcon cuisine={k.cuisine} />
                             <div className="min-w-0 flex-1">
-                              <p className="truncate text-sm font-semibold text-white">{k.name}</p>
+                              <div className="flex items-center gap-1.5">
+                                <p className="truncate text-sm font-semibold text-white">{k.name}</p>
+                                {k.is_table_restaurant ? (
+                                  <span className="shrink-0 rounded-full bg-[#FC8019]/20 px-1.5 py-0.5 text-[9px] font-semibold text-[#FFD1B3]">
+                                    Added
+                                  </span>
+                                ) : null}
+                              </div>
                               <p className="truncate text-xs text-[var(--text-muted)]">
                                 {k.cuisine} · ★ {k.rating.toFixed(1)} · {k.dish_count} dishes
                               </p>
@@ -992,57 +1144,78 @@ export default function GroupOrderPage({
                           </div>
                         </div>
 
-                        {!group.restaurant_id ? (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setSelectedKitchenId(null);
-                              setMenu(null);
-                            }}
-                            className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-white/12 bg-white/[0.05] px-3 py-1.5 text-xs text-white/80 hover:bg-white/[0.1]"
-                          >
-                            <ArrowLeft className="h-3.5 w-3.5" />
-                            All kitchens
-                          </button>
-                        ) : isHost ? (
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => void handleSwitchKitchen()}
-                            className="cursor-pointer rounded-full border border-white/12 bg-white/[0.05] px-3 py-1.5 text-xs text-white/75 hover:border-red-400/35 hover:text-red-200"
-                          >
-                            Switch kitchen
-                          </button>
-                        ) : null}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedKitchenId(null);
+                            setMenu(null);
+                          }}
+                          className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-white/12 bg-white/[0.05] px-3 py-1.5 text-xs text-white/85 transition hover:border-[#FC8019]/45 hover:bg-white/[0.1]"
+                        >
+                          <ArrowLeft className="h-3.5 w-3.5" />
+                          All kitchens
+                        </button>
                       </div>
 
-                      {/* Dish search & spice filter */}
-                      <div className="mt-3.5 flex flex-wrap items-center gap-2">
-                        <div className="relative min-w-[180px] flex-1">
-                          <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-white/35" />
-                          <input
-                            type="text"
-                            placeholder="Find a dish (paneer, biryani, dessert)…"
-                            value={dishQuery}
-                            onChange={(e) => setDishQuery(e.target.value)}
-                            className="w-full rounded-xl border border-white/10 bg-[#121215] py-2 pl-8 pr-3 text-xs text-white placeholder:text-white/35 focus:border-[#FC8019]/50 focus:outline-none"
-                          />
-                        </div>
-                        <div className="flex gap-1">
-                          {(["all", "mild", "medium", "spicy"] as const).map((level) => (
-                            <button
-                              key={level}
-                              type="button"
-                              onClick={() => setSpiceFilter(level)}
-                              className={`cursor-pointer rounded-full border px-2.5 py-1.5 text-[11px] capitalize transition ${
-                                spiceFilter === level
-                                  ? "border-[#FC8019]/55 bg-[#FC8019]/15 text-[#FFD1B3]"
-                                  : "border-white/10 bg-white/[0.03] text-[var(--text-muted)] hover:text-white"
-                              }`}
-                            >
-                              {level}
-                            </button>
-                          ))}
+                      {/* Dish search + Add Mode toggle + Spice filter */}
+                      <div className="mt-3.5 space-y-2.5">
+                        {group.members.length >= 2 && activeMember ? (
+                          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.07] bg-black/25 px-3 py-2 text-xs">
+                            <span className="text-[var(--text-muted)]">When tapping + Add:</span>
+                            <div className="inline-flex rounded-full border border-white/10 bg-black/40 p-0.5">
+                              <button
+                                type="button"
+                                onClick={() => setAddMode("solo")}
+                                className={`cursor-pointer rounded-full px-3 py-1 text-[11px] font-medium transition ${
+                                  addMode === "solo"
+                                    ? "bg-white/12 text-white"
+                                    : "text-white/55 hover:text-white"
+                                }`}
+                              >
+                                Just {activeMember.display_name}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setAddMode("split_all")}
+                                className={`cursor-pointer rounded-full px-3 py-1 text-[11px] font-medium transition ${
+                                  addMode === "split_all"
+                                    ? "bg-[#FC8019] text-white"
+                                    : "text-white/55 hover:text-white"
+                                }`}
+                              >
+                                Split with table
+                              </button>
+                            </div>
+                          </div>
+                        ) : null}
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          <div className="relative min-w-[180px] flex-1">
+                            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-white/35" />
+                            <input
+                              type="text"
+                              placeholder="Find a dish (paneer, biryani, dessert)…"
+                              value={dishQuery}
+                              onChange={(e) => setDishQuery(e.target.value)}
+                              className="w-full rounded-xl border border-white/10 bg-[#121215] py-2 pl-8 pr-3 text-xs text-white placeholder:text-white/35 focus:border-[#FC8019]/50 focus:outline-none"
+                            />
+                          </div>
+                          <div className="flex gap-1">
+                            {(["all", "mild", "medium", "spicy"] as const).map((level) => (
+                              <button
+                                key={level}
+                                type="button"
+                                onClick={() => setSpiceFilter(level)}
+                                className={`cursor-pointer rounded-full border px-2.5 py-1.5 text-[11px] capitalize transition ${
+                                  spiceFilter === level
+                                    ? "border-[#FC8019]/55 bg-[#FC8019]/15 text-[#FFD1B3]"
+                                    : "border-white/10 bg-white/[0.03] text-[var(--text-muted)] hover:text-white"
+                                }`}
+                              >
+                                {level}
+                              </button>
+                            ))}
+                          </div>
                         </div>
                       </div>
 
@@ -1063,6 +1236,9 @@ export default function GroupOrderPage({
                               dish.price,
                               Math.max(1, splitSelection.length),
                             );
+                            const safeCount = group.members.filter(
+                              (m) => dish.member_checks[m.id]?.safe !== false,
+                            ).length;
                             return (
                               <div key={dish.dish_id} className="py-3">
                                 <div className="flex items-start justify-between gap-3">
@@ -1094,6 +1270,9 @@ export default function GroupOrderPage({
                                           <span className="inline-flex items-center gap-1 text-[11px] text-emerald-300/90">
                                             <Check className="h-3 w-3" />
                                             Safe for {activeMember.display_name}
+                                            {addMode === "split_all" && safeCount > 1
+                                              ? ` · ~₹${splitPreview(dish.price, safeCount)} each`
+                                              : ""}
                                           </span>
                                         ) : (
                                           <span className="text-[11px] text-red-300/90">
@@ -1201,15 +1380,117 @@ export default function GroupOrderPage({
                   )}
                 </section>
               ) : (
-                <section className="glass-panel flex flex-col items-center justify-center rounded-2xl p-8 text-center">
-                  <UtensilsCrossed className="h-8 w-8 text-emerald-400" />
-                  <h2 className="mt-3 text-base font-semibold text-white">
-                    Kitchen order is locked in
-                  </h2>
-                  <p className="mt-1 max-w-sm text-xs text-[var(--text-muted)]">
-                    Every dish on this table passed everyone&apos;s diet and allergy checks before
-                    checkout. Share the split totals on the right with your group!
-                  </p>
+                /* INLINE LIVE ORDER TRACKER directly on the Group Order page! */
+                <section ref={trackerRef} className="space-y-4">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-base font-semibold text-white">Live order tracker</h2>
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-[#FC8019]/35 bg-[#FC8019]/12 px-2.5 py-0.5 text-[11px] font-medium text-[#FFD1B3]">
+                      <Users className="h-3 w-3" />
+                      Group · {group.code}
+                    </span>
+                  </div>
+
+                  {liveOrders.length === 0 ? (
+                    <div className="glass-panel rounded-2xl p-6 text-center text-xs text-[var(--text-muted)]">
+                      Loading live order status…
+                    </div>
+                  ) : (
+                    liveOrders.map((lo) => (
+                      <div key={lo.order_id} className="glass-panel rounded-2xl p-5">
+                        <div className="flex flex-wrap items-start justify-between gap-3 pb-3">
+                          <div>
+                            <h3 className="text-sm font-semibold text-white">
+                              {lo.restaurant_name}
+                            </h3>
+                            <p className="mt-0.5 flex items-center gap-1.5 text-xs text-[var(--text-muted)]">
+                              <Clock className="h-3.5 w-3.5 text-[#FC8019]" />
+                              ETA ~{lo.estimated_eta_minutes} min ·{" "}
+                              <span className="font-mono text-white">₹{lo.total}</span>
+                            </p>
+                          </div>
+                          <AnimatePresence mode="wait">
+                            <motion.span
+                              key={lo.status}
+                              initial={reducedMotion ? false : { opacity: 0, y: -3 }}
+                              animate={{ opacity: 1, y: 0 }}
+                              exit={reducedMotion ? undefined : { opacity: 0, y: 3 }}
+                              transition={{ duration: 0.2 }}
+                              className={`rounded-full border px-3 py-1 text-[11px] font-semibold ${
+                                lo.status === "DELIVERED"
+                                  ? "border-emerald-400/35 bg-emerald-500/15 text-emerald-300"
+                                  : lo.status === "CANCELLED"
+                                    ? "border-red-400/30 bg-red-500/12 text-red-200"
+                                    : "border-[#FC8019]/40 bg-[#FC8019]/15 text-[#FFD1B3]"
+                              }`}
+                            >
+                              {humanStatus(lo.status)}
+                            </motion.span>
+                          </AnimatePresence>
+                        </div>
+
+                        <ol className="mt-1 space-y-0">
+                          {lo.timeline.map((step, idx) => {
+                            const visualState =
+                              step.state === "completed"
+                                ? "completed"
+                                : step.state === "current"
+                                  ? "active"
+                                  : "upcoming";
+                            const isLast = idx === lo.timeline.length - 1;
+                            return (
+                              <li
+                                key={step.status}
+                                className="relative flex items-start gap-3 text-xs"
+                              >
+                                <div className="flex shrink-0 flex-col items-center">
+                                  <OrderStageDotMatrix
+                                    status={step.status}
+                                    state={visualState}
+                                    size="sm"
+                                    orderId={lo.order_id}
+                                  />
+                                  {!isLast ? (
+                                    <span
+                                      className={`my-0.5 block h-3.5 w-[2px] rounded-full ${
+                                        step.state === "completed"
+                                          ? "bg-gradient-to-b from-emerald-400 to-[#FF6B00]"
+                                          : "bg-white/12"
+                                      }`}
+                                      aria-hidden="true"
+                                    />
+                                  ) : null}
+                                </div>
+                                <span
+                                  className={`pt-0.5 font-medium ${
+                                    step.state === "current"
+                                      ? "text-white"
+                                      : step.state === "completed"
+                                        ? "text-emerald-300/90"
+                                        : "text-white/35"
+                                  }`}
+                                >
+                                  {humanStatus(step.status)}
+                                </span>
+                              </li>
+                            );
+                          })}
+                        </ol>
+
+                        <ul className="mt-4 space-y-1 border-t border-white/[0.08] pt-3 text-xs">
+                          {lo.items.map((it, idx) => (
+                            <li key={`${it.name}-${idx}`} className="flex justify-between gap-2">
+                              <span className="text-white/85">
+                                {it.quantity}× {it.name}
+                              </span>
+                              <span className="font-mono text-[var(--text-muted)]">
+                                ₹{it.line_total}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ))
+                  )}
                 </section>
               )}
 
@@ -1217,14 +1498,40 @@ export default function GroupOrderPage({
               <section className="glass-panel flex flex-col gap-5 rounded-2xl p-5 lg:sticky lg:top-6 lg:self-start">
                 {/* Table dishes */}
                 <div>
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <h2 className="text-sm font-semibold text-white">Dishes on the table</h2>
-                    {group.items.length > 0 ? (
-                      <span className="text-[11px] text-[var(--text-muted)]">
-                        {group.items.reduce((sum, i) => sum + i.quantity, 0)} items
-                      </span>
-                    ) : null}
+                    <div className="flex items-center gap-2">
+                      {group.items.length > 0 ? (
+                        <span className="text-[11px] text-[var(--text-muted)]">
+                          {group.items.reduce((sum, i) => sum + i.quantity, 0)} items
+                        </span>
+                      ) : null}
+                      {isHost && !isOrdered && group.items.length > 0 ? (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void handleClearTable()}
+                          className="cursor-pointer text-[11px] text-white/45 hover:text-red-300"
+                        >
+                          Clear
+                        </button>
+                      ) : null}
+                    </div>
                   </div>
+
+                  {/* Multi-kitchen summary pills */}
+                  {group.kitchens && group.kitchens.length > 1 ? (
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {group.kitchens.map((k) => (
+                        <span
+                          key={k.restaurant_id}
+                          className="rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[10px] text-white/75"
+                        >
+                          {k.restaurant_name} · ₹{k.subtotal}
+                        </span>
+                      ))}
+                    </div>
+                  ) : null}
 
                   {group.items.length === 0 ? (
                     <p className="mt-3 rounded-xl border border-dashed border-white/10 px-4 py-6 text-center text-xs text-[var(--text-muted)]">
@@ -1259,9 +1566,14 @@ export default function GroupOrderPage({
                                     {item.dish_name}
                                   </span>
                                 </div>
-                                <p className="mt-1 text-[11px] text-[var(--text-muted)]">
+                                {item.restaurant_name ? (
+                                  <p className="mt-0.5 text-[10px] text-white/40">
+                                    {item.restaurant_name}
+                                  </p>
+                                ) : null}
+                                <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
                                   {sharedList.length > 1
-                                    ? `Split between ${sharedList.map((s) => s.display_name).join(", ")}`
+                                    ? `Split: ${sharedList.map((s) => `${s.display_name} ₹${s.share_amount}`).join(", ")}`
                                     : `Just ${sharedList[0]?.display_name ?? item.member_name}`}
                                 </p>
                               </div>
@@ -1390,7 +1702,25 @@ export default function GroupOrderPage({
 
                 {/* Who pays what */}
                 <div className="border-t border-white/10 pt-4">
-                  <h2 className="text-sm font-semibold text-white">Who pays what</h2>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <h2 className="text-sm font-semibold text-white">Who pays what</h2>
+                      <span className="font-mono text-xs font-semibold tabular-nums text-[#FC8019]">
+                        Total ₹{group.grand_total}
+                      </span>
+                    </div>
+                    {!isOrdered && group.members.length >= 2 && group.items.length > 0 ? (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleSplitAllEvenly()}
+                        className="cursor-pointer rounded-full border border-[#FC8019]/45 bg-[#FC8019]/12 px-2.5 py-1 text-[10.5px] font-semibold text-[#FFD1B3] transition hover:bg-[#FC8019]/22 disabled:opacity-50"
+                      >
+                        Split evenly
+                      </button>
+                    ) : null}
+                  </div>
+
                   <ul className="mt-2.5 space-y-2">
                     {group.members.map((m) => {
                       const own = m.own_total ?? 0;
@@ -1465,7 +1795,12 @@ export default function GroupOrderPage({
                             </p>
                           ) : (
                             <p className="text-white/90">
-                              Delivering <span className="font-semibold">{group.restaurant_name}</span>{" "}
+                              Delivering{" "}
+                              <span className="font-semibold">
+                                {kitchenCount > 1
+                                  ? `${kitchenCount} kitchens`
+                                  : group.restaurant_name}
+                              </span>{" "}
                               to{" "}
                               <span className="font-semibold">{auth?.user.profile.address}</span>.
                             </p>

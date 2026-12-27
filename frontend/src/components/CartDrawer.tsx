@@ -1,5 +1,6 @@
 import { useState } from "react";
 import {
+  ChevronDown,
   Clock,
   Download,
   FileText,
@@ -10,6 +11,7 @@ import {
   ShieldCheck,
   ShoppingBag,
   Trash2,
+  Users,
   XCircle,
 } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
@@ -34,6 +36,7 @@ interface Props {
   onPreviewInChat: () => void;
   onCancelOrder: (orderId: string) => void;
   onReorderOrder?: (order: Order) => void;
+  onNavigate?: (path: string) => void;
 }
 
 function formatOrderTimestamp(iso: string): string {
@@ -72,9 +75,11 @@ export default function CartDrawer({
   onPreviewInChat,
   onCancelOrder,
   onReorderOrder,
+  onNavigate,
 }: Props) {
   const [tab, setTab] = useState<"cart" | "orders">("cart");
   const [previewBill, setPreviewBill] = useState<EBillData | null>(null);
+  const [expandedGroupOrderId, setExpandedGroupOrderId] = useState<string | null>(null);
   const reducedMotion = Boolean(useReducedMotion());
   const { language, t } = useLanguage();
   const ps = PAGE_STRINGS[language];
@@ -382,6 +387,8 @@ export default function CartDrawer({
           <ul className="space-y-2.5">
             {orders.map((order) => {
               const isReordering = reorderingOrderId === order.order_id;
+              const groupInfo = order.group_info?.is_group ? order.group_info : null;
+              const isGroupExpanded = expandedGroupOrderId === order.order_id;
               return (
                 <li
                   key={order.order_id}
@@ -389,11 +396,20 @@ export default function CartDrawer({
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <p className="truncate text-xs font-semibold text-white">
-                        {tr(order.restaurant_name)}
-                      </p>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <p className="truncate text-xs font-semibold text-white">
+                          {tr(order.restaurant_name)}
+                        </p>
+                        {groupInfo ? (
+                          <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#FC8019]/40 bg-[#FC8019]/15 px-2 py-0.5 text-[9.5px] font-semibold text-[#FFD1B3]">
+                            <Users className="h-2.5 w-2.5" />
+                            Group
+                          </span>
+                        ) : null}
+                      </div>
                       <p className="mt-0.5 text-[10.5px] text-[var(--text-muted)]">
                         {formatOrderTimestamp(order.placed_at)}
+                        {groupInfo ? ` · Table ${groupInfo.code}` : ""}
                       </p>
                     </div>
                     <div className="flex shrink-0 flex-col items-end gap-1">
@@ -424,6 +440,71 @@ export default function CartDrawer({
                         </li>
                       ))}
                     </ul>
+                  ) : null}
+
+                  {groupInfo ? (
+                    <div className="mt-2 border-t border-white/[0.06] pt-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedGroupOrderId(isGroupExpanded ? null : order.order_id)
+                        }
+                        className="flex w-full cursor-pointer items-center justify-between rounded-lg bg-white/[0.03] px-2.5 py-1.5 text-[10.5px] font-medium text-[#FFD1B3] transition hover:bg-white/[0.07]"
+                      >
+                        <span>
+                          Group split details ({groupInfo.members.length} people)
+                        </span>
+                        <ChevronDown
+                          className={`h-3.5 w-3.5 transition ${isGroupExpanded ? "rotate-180" : ""}`}
+                        />
+                      </button>
+
+                      {isGroupExpanded ? (
+                        <div className="mt-2 space-y-2 rounded-lg border border-white/[0.07] bg-black/30 p-2.5 text-[11px]">
+                          <div className="space-y-1">
+                            {groupInfo.members.map((m) => (
+                              <div
+                                key={m.display_name}
+                                className="flex items-center justify-between gap-2"
+                              >
+                                <span className="text-white/85">
+                                  {m.display_name}
+                                  {m.is_host ? (
+                                    <span className="ml-1 text-[9.5px] text-white/45">Host</span>
+                                  ) : null}
+                                </span>
+                                <span className="font-mono font-semibold tabular-nums text-[#FFB088]">
+                                  ₹{m.amount_due}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                          {groupInfo.item_splits?.length ? (
+                            <div className="space-y-1 border-t border-dashed border-white/10 pt-2 text-[10px] text-[var(--text-muted)]">
+                              {groupInfo.item_splits.map((sp, idx) => (
+                                <p key={`${sp.dish_name}-${idx}`}>
+                                  <span className="text-white/80">
+                                    {sp.quantity}× {sp.dish_name}:
+                                  </span>{" "}
+                                  {sp.shared_with
+                                    .map((w) => `${w.display_name} ₹${w.share_amount}`)
+                                    .join(", ")}
+                                </p>
+                              ))}
+                            </div>
+                          ) : null}
+                          {onNavigate ? (
+                            <button
+                              type="button"
+                              onClick={() => onNavigate(`/group/${groupInfo.code}`)}
+                              className="mt-1 inline-flex cursor-pointer items-center gap-1 text-[10.5px] font-medium text-[#FC8019] hover:underline"
+                            >
+                              Open group live tracker →
+                            </button>
+                          ) : null}
+                        </div>
+                      ) : null}
+                    </div>
                   ) : null}
 
                   <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-white/[0.06] pt-2.5">

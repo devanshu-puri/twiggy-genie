@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -119,6 +119,7 @@ class OrderResponse(BaseModel):
     cancelled_at: datetime | None
     items: list[OrderItemResponse]
     timeline: list[LifecycleEventResponse]
+    group_info: dict[str, Any] | None = None
 
 
 class CancelOrderRequest(BaseModel):

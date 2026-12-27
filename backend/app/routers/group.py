@@ -1,4 +1,4 @@
-"""Group orders CRUD + live menu + contri split + host checkout + SSE sync, weather, evals."""
+"""Group orders CRUD + live menu + multi-kitchen contri splits + inline tracker + checkout."""
 
 from __future__ import annotations
 
@@ -26,11 +26,13 @@ from app.services.group_service import (
     clear_group_items,
     create_group_session,
     ensure_group_schema,
+    get_group_live_orders,
     get_group_restaurant_menu,
     get_group_snapshot,
     join_group_session,
     list_group_restaurants,
     remove_group_item,
+    split_all_eligible,
     update_group_item,
 )
 from app.services.weather_service import build_context_suggestions
@@ -48,9 +50,9 @@ class CreateGroupRequest(BaseModel):
 
 
 class JoinGroupRequest(BaseModel):
-    display_name: str = Field(..., min_length=1, max_length=120)
-    diet: DietType = "veg"
-    allergens: list[str] = Field(default_factory=list)
+    display_name: str | None = Field(default=None, max_length=120)
+    diet: DietType | None = None
+    allergens: list[str] | None = None
 
 
 class AddGroupItemRequest(BaseModel):
@@ -67,6 +69,18 @@ class UpdateGroupItemRequest(BaseModel):
 
 class CheckoutGroupRequest(BaseModel):
     high_value_confirmed: bool = False
+
+
+async def _maybe_user(
+    credentials: HTTPAuthorizationCredentials | None,
+    db: AsyncSession,
+) -> User | None:
+    if credentials is None or credentials.scheme.lower() != "bearer":
+        return None
+    try:
+        return await resolve_user_by_bearer(db, credentials.credentials)
+    except AuthError:
+        return None
 
 
 @router.get("/context/suggestions")
@@ -120,14 +134,23 @@ async def get_group(
     credentials: HTTPAuthorizationCredentials | None = Depends(_optional_bearer),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
-    viewer_user_id: str | None = None
-    if credentials is not None and credentials.scheme.lower() == "bearer":
-        try:
-            viewer_user_id = (await resolve_user_by_bearer(db, credentials.credentials)).id
-        except AuthError:
-            viewer_user_id = None
+    viewer = await _maybe_user(credentials, db)
     try:
-        return await get_group_snapshot(db, code, viewer_user_id=viewer_user_id)
+        return await get_group_snapshot(db, code, viewer_user_id=viewer.id if viewer else None)
+    except GroupError as exc:
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail={"code": exc.code, "message": exc.message},
+        ) from exc
+
+
+@router.get("/groups/{code}/orders")
+async def group_live_orders(
+    code: str,
+    db: AsyncSession = Depends(get_db),
+) -> list[dict[str, Any]]:
+    try:
+        return await get_group_live_orders(db, code)
     except GroupError as exc:
         raise HTTPException(
             status_code=exc.status_code,
@@ -174,15 +197,41 @@ async def group_restaurant_menu(
 async def join_group(
     code: str,
     payload: JoinGroupRequest,
+    credentials: HTTPAuthorizationCredentials | None = Depends(_optional_bearer),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
+    viewer = await _maybe_user(credentials, db)
+    name = (payload.display_name or "").strip()
+    diet = payload.diet
+    allergens = payload.allergens
+
+    # If signed in and joining by code only, pull profile directly from DB.
+    if viewer is not None and not name:
+        name = viewer.name
+        diet = viewer.profile.diet  # type: ignore[assignment]
+        allergens = list(viewer.profile.allergens)
+        user_id_to_link: str | None = viewer.id
+    elif viewer is not None and name.lower() == viewer.name.lower() and diet is None:
+        diet = viewer.profile.diet  # type: ignore[assignment]
+        allergens = list(viewer.profile.allergens)
+        user_id_to_link = viewer.id
+    else:
+        user_id_to_link = None
+
+    if not name:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "ERR_NAME_REQUIRED", "message": "Enter your name to join this table."},
+        )
+
     try:
         return await join_group_session(
             db,
             code,
-            display_name=payload.display_name,
-            diet=payload.diet,
-            allergens=payload.allergens,
+            display_name=name,
+            diet=diet or "veg",
+            allergens=list(allergens or []),
+            user_id=user_id_to_link,
         )
     except GroupError as exc:
         raise HTTPException(
@@ -211,6 +260,20 @@ async def add_item_to_group(
         if exc.safe_alternatives:
             detail["safe_alternatives"] = exc.safe_alternatives
         raise HTTPException(status_code=exc.status_code, detail=detail) from exc
+
+
+@router.post("/groups/{code}/split-evenly")
+async def split_group_evenly(
+    code: str,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    try:
+        return await split_all_eligible(db, code)
+    except GroupError as exc:
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail={"code": exc.code, "message": exc.message},
+        ) from exc
 
 
 @router.patch("/groups/{code}/items/{item_id}")

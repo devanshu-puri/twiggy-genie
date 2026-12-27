@@ -91,6 +91,29 @@ export interface LifecycleEvent {
   state: "completed" | "current" | "upcoming";
 }
 
+export interface OrderGroupInfo {
+  is_group: boolean;
+  code: string;
+  kitchen_count: number;
+  combined_total: number;
+  members: {
+    display_name: string;
+    is_host?: boolean;
+    own_total: number;
+    shared_total: number;
+    amount_due: number;
+  }[];
+  item_splits: {
+    restaurant_id: string;
+    restaurant_name: string;
+    dish_name: string;
+    quantity: number;
+    line_total: number;
+    is_shared: boolean;
+    shared_with: { display_name: string; share_amount: number }[];
+  }[];
+}
+
 export interface Order {
   order_id: string;
   restaurant_id: string;
@@ -114,6 +137,7 @@ export interface Order {
     line_total: number;
   }[];
   timeline: LifecycleEvent[];
+  group_info?: OrderGroupInfo | null;
 }
 
 export interface TrustReceiptCheck {
@@ -751,10 +775,19 @@ export interface GroupMember {
   amount_due: number;
 }
 
+export interface GroupKitchenSummary {
+  restaurant_id: string;
+  restaurant_name: string;
+  item_count: number;
+  subtotal: number;
+}
+
 export interface GroupItem {
   id: string;
   member_id: string;
   member_name: string;
+  restaurant_id?: string;
+  restaurant_name?: string;
   dish_id: string;
   dish_name: string;
   unit_price: number;
@@ -775,8 +808,10 @@ export interface GroupSnapshot {
   city?: string;
   status: string;
   order_id?: string | null;
+  order_ids?: string[];
   restaurant_id: string | null;
   restaurant_name: string | null;
+  kitchens?: GroupKitchenSummary[];
   host_member_id?: string | null;
   host_name?: string;
   viewer_is_host?: boolean;
@@ -785,6 +820,20 @@ export interface GroupSnapshot {
   subtotal?: number;
   delivery_fee?: number;
   grand_total: number;
+}
+
+export interface GroupLiveOrder {
+  order_id: string;
+  restaurant_id: string;
+  restaurant_name: string;
+  subtotal: number;
+  delivery_fee: number;
+  total: number;
+  estimated_eta_minutes: number;
+  status: string;
+  placed_at: string;
+  items: { name: string; quantity: number; line_total: number }[];
+  timeline: LifecycleEvent[];
 }
 
 export interface GroupRestaurantSummary {
@@ -869,12 +918,24 @@ export function fetchGroupMenu(
 
 export function joinGroup(
   code: string,
-  payload: { display_name: string; diet: DietType; allergens: string[] },
+  payload: { display_name?: string; diet?: DietType; allergens?: string[] },
+  token?: string,
 ): Promise<GroupSnapshot> {
-  return apiJson<GroupSnapshot>(`/api/groups/${encodeURIComponent(code)}/join`, {
+  return apiJson<GroupSnapshot>(
+    `/api/groups/${encodeURIComponent(code)}/join`,
+    { method: "POST", body: JSON.stringify(payload) },
+    token,
+  );
+}
+
+export function splitGroupEvenly(code: string): Promise<GroupSnapshot> {
+  return apiJson<GroupSnapshot>(`/api/groups/${encodeURIComponent(code)}/split-evenly`, {
     method: "POST",
-    body: JSON.stringify(payload),
   });
+}
+
+export function fetchGroupLiveOrders(code: string): Promise<GroupLiveOrder[]> {
+  return apiJson<GroupLiveOrder[]>(`/api/groups/${encodeURIComponent(code)}/orders`);
 }
 
 export function addGroupItem(

@@ -128,6 +128,7 @@ class Order(Base):
     delivery_fee: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     total: Mapped[int] = mapped_column(Integer, nullable=False)
     estimated_eta_minutes: Mapped[int] = mapped_column(Integer, nullable=False)
+    group_meta: Mapped[dict[str, Any] | None] = mapped_column(PortableJSON, nullable=True)
     cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     placed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
 

@@ -215,3 +215,112 @@ async def test_group_removing_last_item_unlocks_kitchen(group_client: httpx.Asyn
     removed = (await group_client.delete(f"/api/groups/{code}/items/{item_id}")).json()
     assert removed["items"] == []
     assert removed["restaurant_id"] is None
+
+
+@pytest.mark.asyncio
+async def test_group_multikitchen_code_only_join_split_evenly_and_order_flag(
+    group_client: httpx.AsyncClient,
+) -> None:
+    host_signup = await group_client.post(
+        "/api/auth/signup",
+        json={
+            "email": "mkhost@example.com",
+            "password": "StrongPassword123!",
+            "name": "Harsh",
+            "diet": "veg",
+            "allergens": ["peanut"],
+            "city": "Bengaluru",
+        },
+    )
+    host_headers = {"Authorization": f"Bearer {host_signup.json()['access_token']}"}
+    friend_signup = await group_client.post(
+        "/api/auth/signup",
+        json={
+            "email": "mkfriend@example.com",
+            "password": "StrongPassword123!",
+            "name": "Arav",
+            "diet": "nonveg",
+            "allergens": [],
+            "city": "Bengaluru",
+        },
+    )
+    friend_headers = {"Authorization": f"Bearer {friend_signup.json()['access_token']}"}
+
+    created = (await group_client.post("/api/groups", json={}, headers=host_headers)).json()
+    code = created["code"]
+    harsh_id = created["members"][0]["id"]
+
+    # Signed-in friend joins using ONLY the room code (no name/diet fields!).
+    joined_resp = await group_client.post(f"/api/groups/{code}/join", json={}, headers=friend_headers)
+    assert joined_resp.status_code == 200
+    joined = joined_resp.json()
+    assert len(joined["members"]) == 2
+    arav_id = next(m["id"] for m in joined["members"] if m["display_name"] == "Arav")
+
+    # Re-joining with the same code does NOT create a duplicate member.
+    rejoined = (await group_client.post(f"/api/groups/{code}/join", json={}, headers=friend_headers)).json()
+    assert len(rejoined["members"]) == 2
+
+    # Find any other open Bengaluru kitchen that serves a nonveg dish for Arav.
+    kitchens = (await group_client.get(f"/api/groups/{code}/restaurants")).json()
+    second_dish = None
+    for k in kitchens:
+        if k["restaurant_id"] == "R001":
+            continue
+        other_menu = (
+            await group_client.get(
+                f"/api/groups/{code}/restaurants/{k['restaurant_id']}/menu?member_id={arav_id}"
+            )
+        ).json()
+        hit = next(
+            (d for d in other_menu["dishes"] if d["safe_for_member"] and d["veg_type"] == "nonveg"),
+            None,
+        )
+        if hit is not None:
+            second_dish = hit
+            break
+    assert second_dish is not None
+    # Add veg dish for Harsh from R001, then nonveg dish for Arav from a DIFFERENT kitchen!
+    s1 = await group_client.post(
+        f"/api/groups/{code}/items",
+        json={"member_id": harsh_id, "dish_id": "D0001", "quantity": 1},
+    )
+    assert s1.status_code == 200
+    s2 = await group_client.post(
+        f"/api/groups/{code}/items",
+        json={"member_id": arav_id, "dish_id": second_dish["dish_id"], "quantity": 1},
+    )
+    assert s2.status_code == 200
+    multi = s2.json()
+    assert len(multi["items"]) == 2
+    assert len(multi["kitchens"]) == 2
+
+    # Split evenly splits D0001 (veg) across BOTH Harsh & Arav, and nonveg dish ONLY to Arav!
+    split = (await group_client.post(f"/api/groups/{code}/split-evenly")).json()
+    veg_item = next(i for i in split["items"] if i["dish_id"] == "D0001")
+    nonveg_item = next(i for i in split["items"] if i["dish_id"] == second_dish["dish_id"])
+    assert len(veg_item["shared_with"]) == 2
+    assert [w["display_name"] for w in nonveg_item["shared_with"]] == ["Arav"]
+    assert sum(m["amount_due"] for m in split["members"]) == split["subtotal"]
+
+    # Host checks out — creates 2 real Orders (one per kitchen), both tagged with Group info!
+    out = await group_client.post(
+        f"/api/groups/{code}/checkout",
+        json={"high_value_confirmed": True},
+        headers=host_headers,
+    )
+    assert out.status_code == 200
+    ordered = out.json()
+    assert len(ordered["order_ids"]) == 2
+
+    # Live tracker endpoint on group page returns both orders without exposing delivery address.
+    live_orders = (await group_client.get(f"/api/groups/{code}/orders")).json()
+    assert len(live_orders) == 2
+    assert "delivery_address" not in live_orders[0]
+
+    # Host Orders tab receives group_info flag + split breakdown on both orders.
+    host_orders = (await group_client.get("/api/orders", headers=host_headers)).json()
+    group_orders = [o for o in host_orders if (o.get("group_info") or {}).get("code") == code]
+    assert len(group_orders) == 2
+    assert group_orders[0]["group_info"]["is_group"] is True
+    assert len(group_orders[0]["group_info"]["members"]) == 2

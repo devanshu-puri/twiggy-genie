@@ -1,4 +1,4 @@
-"""Group ordering rooms with per-member diet/allergen enforcement, contri splits, and checkout."""
+"""Group ordering rooms: multi-kitchen, code-only join, contri splits, and live checkout."""
 
 from __future__ import annotations
 
@@ -20,6 +20,7 @@ from app.domain.confirmation import (
 )
 from app.domain.constants import DELIVERY_FEE, DIETS, HIGH_VALUE_THRESHOLD, normalize_city_name
 from app.domain.eta import compute_cart_eta
+from app.domain.lifecycle import compute_order_lifecycle
 from app.domain.policy import evaluate_delivery_serviceability, evaluate_dish_safety
 from app.models import (
     Confirmation,
@@ -58,7 +59,7 @@ class GroupError(Exception):
 
 
 async def ensure_group_schema(engine: Any) -> None:
-    """Additively add new group columns when upgrading live Neon/SQLite tables."""
+    """Additively add group & order metadata columns on live Neon/SQLite tables."""
     try:
         dialect = engine.dialect.name
         async with engine.begin() as conn:
@@ -77,9 +78,18 @@ async def ensure_group_schema(engine: Any) -> None:
                 )
                 await conn.execute(
                     text(
+                        "ALTER TABLE group_sessions "
+                        "ADD COLUMN IF NOT EXISTS order_ids JSONB NOT NULL DEFAULT '[]'::jsonb"
+                    )
+                )
+                await conn.execute(
+                    text(
                         "ALTER TABLE group_items "
                         "ADD COLUMN IF NOT EXISTS shared_member_ids JSONB NOT NULL DEFAULT '[]'::jsonb"
                     )
+                )
+                await conn.execute(
+                    text("ALTER TABLE orders ADD COLUMN IF NOT EXISTS group_meta JSONB")
                 )
             elif dialect == "sqlite":
                 gs_cols = {
@@ -97,6 +107,13 @@ async def ensure_group_schema(engine: Any) -> None:
                     await conn.execute(
                         text("ALTER TABLE group_sessions ADD COLUMN order_id VARCHAR(64)")
                     )
+                if gs_cols and "order_ids" not in gs_cols:
+                    await conn.execute(
+                        text(
+                            "ALTER TABLE group_sessions "
+                            "ADD COLUMN order_ids JSON NOT NULL DEFAULT '[]'"
+                        )
+                    )
                 gi_cols = {
                     row[1]
                     for row in (await conn.execute(text("PRAGMA table_info(group_items)"))).fetchall()
@@ -108,6 +125,12 @@ async def ensure_group_schema(engine: Any) -> None:
                             "ADD COLUMN shared_member_ids JSON NOT NULL DEFAULT '[]'"
                         )
                     )
+                ord_cols = {
+                    row[1]
+                    for row in (await conn.execute(text("PRAGMA table_info(orders)"))).fetchall()
+                }
+                if ord_cols and "group_meta" not in ord_cols:
+                    await conn.execute(text("ALTER TABLE orders ADD COLUMN group_meta JSON"))
     except (SQLAlchemyError, OSError) as exc:
         logger.warning("Skipping additive group schema migration: %s", type(exc).__name__)
 
@@ -216,6 +239,7 @@ async def create_group_session(
         restaurant_id=restaurant_id,
         city=city,
         status="open",
+        order_ids=[],
     )
     session.add(group)
     await session.flush()
@@ -241,12 +265,19 @@ async def join_group_session(
     allergens: list[str],
     user_id: str | None = None,
 ) -> dict[str, Any]:
-    """Join an open group room with personal diet and allergen guardrails."""
+    """Join a group room; signed-in users re-entering by code never duplicate themselves."""
     if diet not in DIETS:
         raise GroupError("ERR_INVALID_DIET", f"Unsupported diet '{diet}'.", 400)
     group = await _load_group_with_relations(session, code)
     if group is None:
         raise GroupError("ERR_GROUP_NOT_FOUND", "We couldn't find a table with that code.", 404)
+
+    # Signed-in member already in this room (open or ordered): reopen cleanly without duplicating.
+    if user_id is not None:
+        existing_member = next((m for m in group.members if m.user_id == user_id), None)
+        if existing_member is not None:
+            return await get_group_snapshot(session, group.code, viewer_user_id=user_id)
+
     if group.status != "open":
         raise GroupError(
             "ERR_GROUP_CLOSED",
@@ -263,7 +294,7 @@ async def join_group_session(
     )
     session.add(member)
     await session.commit()
-    return await get_group_snapshot(session, group.code)
+    return await get_group_snapshot(session, group.code, viewer_user_id=user_id)
 
 
 async def list_group_restaurants(
@@ -277,6 +308,12 @@ async def list_group_restaurants(
     group = await _load_group_with_relations(session, code)
     if group is None:
         raise GroupError("ERR_GROUP_NOT_FOUND", "We couldn't find a table with that code.", 404)
+
+    active_rest_ids: set[str] = set()
+    if group.items:
+        dish_ids = {it.dish_id for it in group.items}
+        d_rows = list((await session.scalars(select(Dish).where(Dish.id.in_(dish_ids)))).all())
+        active_rest_ids = {d.restaurant_id for d in d_rows}
 
     stmt = (
         select(Restaurant)
@@ -307,7 +344,7 @@ async def list_group_restaurants(
                 "open_hours": rest.open_hours,
                 "price_band": rest.price_band,
                 "dish_count": len(rest.dishes),
-                "is_table_restaurant": group.restaurant_id == rest.id,
+                "is_table_restaurant": rest.id in active_rest_ids or group.restaurant_id == rest.id,
             }
         )
     results.sort(key=lambda r: (not r["is_table_restaurant"], -float(r["rating"]), str(r["name"])))
@@ -401,7 +438,7 @@ async def add_group_item(
     quantity: int = 1,
     shared_member_ids: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Add a dish checked strictly against every contributor's diet and allergens."""
+    """Add a dish from ANY open kitchen in the table's city, safety-checked per contributor."""
     if quantity <= 0:
         raise GroupError("ERR_INVALID_QUANTITY", "Quantity must be at least 1.", 400)
 
@@ -428,7 +465,9 @@ async def add_group_item(
         dedup_ids: list[str] = []
         for mid in shared_member_ids:
             if mid not in member_map:
-                raise GroupError("ERR_MEMBER_NOT_FOUND", "One of the selected friends isn't at this table.", 404)
+                raise GroupError(
+                    "ERR_MEMBER_NOT_FOUND", "One of the selected friends isn't at this table.", 404
+                )
             if mid not in dedup_ids:
                 dedup_ids.append(mid)
         participants = dedup_ids or [owner.id]
@@ -469,16 +508,10 @@ async def add_group_item(
                 safe_alternatives=alternatives,
             )
 
-    if group.restaurant_id and group.restaurant_id != dish.restaurant_id:
-        locked_rest = await session.get(Restaurant, group.restaurant_id)
-        locked_name = locked_rest.name if locked_rest else "another kitchen"
-        raise GroupError(
-            "ERR_DIFFERENT_RESTAURANT",
-            f"This table is already ordering from {locked_name}. Pick a dish from there, or ask the host to switch kitchens.",
-            409,
-        )
+    # Remember first kitchen as primary label while allowing dishes from multiple kitchens.
+    if not group.restaurant_id:
+        group.restaurant_id = dish.restaurant_id
 
-    group.restaurant_id = dish.restaurant_id
     target_set = set(participants)
     existing = next(
         (
@@ -503,6 +536,49 @@ async def add_group_item(
                 shared_member_ids=participants,
             )
         )
+    await session.commit()
+    return await get_group_snapshot(session, group.code)
+
+
+async def split_all_eligible(
+    session: AsyncSession,
+    code: str,
+) -> dict[str, Any]:
+    """Split every dish currently on the table across all members who can safely eat it."""
+    group = await _load_group_with_relations(session, code)
+    if group is None:
+        raise GroupError("ERR_GROUP_NOT_FOUND", "We couldn't find a table with that code.", 404)
+    if group.status != "open":
+        raise GroupError("ERR_GROUP_CLOSED", "This table's order has already been placed.", 409)
+    if not group.items:
+        return await get_group_snapshot(session, group.code)
+
+    dish_ids = {it.dish_id for it in group.items}
+    dishes = list((await session.scalars(select(Dish).where(Dish.id.in_(dish_ids)))).all())
+    dish_map = {d.id: d for d in dishes}
+    rest_ids = {d.restaurant_id for d in dishes}
+    rests = list((await session.scalars(select(Restaurant).where(Restaurant.id.in_(rest_ids)))).all())
+    rest_map = {r.id: r for r in rests}
+    sorted_members = sorted(group.members, key=lambda m: m.joined_at)
+
+    for item in group.items:
+        dish = dish_map.get(item.dish_id)
+        rest = rest_map.get(dish.restaurant_id) if dish else None
+        if dish is None or rest is None:
+            continue
+        eligible = [
+            m.id
+            for m in sorted_members
+            if _short_safety_tag(
+                profile_diet=m.diet,
+                profile_allergens=list(m.allergens),
+                dish=dish,
+                restaurant=rest,
+            )[0]
+        ]
+        if eligible:
+            item.shared_member_ids = eligible
+
     await session.commit()
     return await get_group_snapshot(session, group.code)
 
@@ -532,6 +608,9 @@ async def update_group_item(
         remaining = [it for it in group.items if it.id != item.id]
         if not remaining:
             group.restaurant_id = None
+        else:
+            first_dish = await session.get(Dish, remaining[0].dish_id)
+            group.restaurant_id = first_dish.restaurant_id if first_dish else None
         await session.commit()
         return await get_group_snapshot(session, group.code)
 
@@ -540,11 +619,15 @@ async def update_group_item(
         dedup_ids: list[str] = []
         for mid in shared_member_ids:
             if mid not in member_map:
-                raise GroupError("ERR_MEMBER_NOT_FOUND", "One of the selected friends isn't at this table.", 404)
+                raise GroupError(
+                    "ERR_MEMBER_NOT_FOUND", "One of the selected friends isn't at this table.", 404
+                )
             if mid not in dedup_ids:
                 dedup_ids.append(mid)
         if not dedup_ids:
-            raise GroupError("ERR_EMPTY_SPLIT", "At least one person needs to pay for this dish.", 400)
+            raise GroupError(
+                "ERR_EMPTY_SPLIT", "At least one person needs to pay for this dish.", 400
+            )
 
         dish = await session.get(Dish, item.dish_id)
         restaurant = await session.get(Restaurant, dish.restaurant_id) if dish else None
@@ -588,7 +671,7 @@ async def clear_group_items(
     code: str,
     host: User,
 ) -> dict[str, Any]:
-    """Host-only clear to switch kitchens cleanly."""
+    """Host-only clear to wipe the table and start fresh."""
     group = await _load_group_with_relations(session, code)
     if group is None:
         raise GroupError("ERR_GROUP_NOT_FOUND", "We couldn't find a table with that code.", 404)
@@ -610,7 +693,7 @@ async def checkout_group_order(
     *,
     high_value_confirmed: bool = False,
 ) -> dict[str, Any]:
-    """Host places one combined kitchen order after re-checking EVERY member's safety rules."""
+    """Host places one order per kitchen after re-checking EVERY contributor's safety rules."""
     group = await _load_group_with_relations(session, code)
     if group is None:
         raise GroupError("ERR_GROUP_NOT_FOUND", "We couldn't find a table with that code.", 404)
@@ -618,29 +701,34 @@ async def checkout_group_order(
         raise GroupError("ERR_HOST_ONLY", "Only the table host can place the group order.", 403)
     if group.status != "open":
         raise GroupError("ERR_GROUP_CLOSED", "This table's order has already been placed.", 409)
-    if not group.items or not group.restaurant_id:
+    if not group.items:
         raise GroupError("ERR_EMPTY_CART", "Add at least one dish before placing the order.", 400)
 
-    restaurant = await session.get(Restaurant, group.restaurant_id)
-    if restaurant is None:
-        raise GroupError("ERR_RESTAURANT_NOT_FOUND", "That kitchen is no longer available.", 404)
-    if not restaurant.is_open:
-        raise GroupError("ERR_RESTAURANT_CLOSED", f"{restaurant.name} is currently closed.", 409)
-
     member_map = {m.id: m for m in group.members}
-    ordered_member_ids = [m.id for m in sorted(group.members, key=lambda x: x.joined_at)]
+    sorted_members = sorted(group.members, key=lambda x: x.joined_at)
+    ordered_member_ids = [m.id for m in sorted_members]
     dish_ids = {item.dish_id for item in group.items}
     dishes = list((await session.scalars(select(Dish).where(Dish.id.in_(dish_ids)))).all())
     dish_map = {d.id: d for d in dishes}
+    rest_ids = {d.restaurant_id for d in dishes}
+    rests = list((await session.scalars(select(Restaurant).where(Restaurant.id.in_(rest_ids)))).all())
+    rest_map = {r.id: r for r in rests}
 
-    # Re-verify every item against every contributor at checkout time.
-    subtotal = 0
-    prep_times: list[int] = []
-    agg_qty: dict[str, int] = {}
-    for item in group.items:
+    # Partition items by kitchen and re-verify safety + calculate exact split summary.
+    by_restaurant: dict[str, list[GroupItem]] = {}
+    own_totals: dict[str, int] = {m.id: 0 for m in sorted_members}
+    shared_totals: dict[str, int] = {m.id: 0 for m in sorted_members}
+    item_splits_meta: list[dict[str, Any]] = []
+    combined_subtotal = 0
+
+    for item in sorted(group.items, key=lambda i: i.created_at):
         dish = dish_map.get(item.dish_id)
-        if dish is None:
+        rest = rest_map.get(dish.restaurant_id) if dish else None
+        if dish is None or rest is None:
             raise GroupError("ERR_DISH_NOT_FOUND", "A dish on this table is no longer available.", 404)
+        if not rest.is_open:
+            raise GroupError("ERR_RESTAURANT_CLOSED", f"{rest.name} is currently closed.", 409)
+
         participants = _resolve_participants(item, member_map, ordered_member_ids)
         for pid in participants:
             person = member_map[pid]
@@ -648,7 +736,7 @@ async def checkout_group_order(
                 profile_diet=person.diet,
                 profile_allergens=list(person.allergens),
                 dish=dish,
-                restaurant=restaurant,
+                restaurant=rest,
             )
             if not ok:
                 raise GroupError(
@@ -656,99 +744,229 @@ async def checkout_group_order(
                     f"Blocked for {person.display_name}: {human_reason}",
                     409,
                 )
-        subtotal += dish.price * item.quantity
-        prep_times.append(dish.prep_minutes)
-        agg_qty[dish.id] = agg_qty.get(dish.id, 0) + item.quantity
+
+        line_total = dish.price * item.quantity
+        combined_subtotal += line_total
+        shares = _split_amount_exactly(line_total, participants)
+        is_shared = len(participants) > 1
+        for pid, amt in shares.items():
+            if is_shared:
+                shared_totals[pid] = shared_totals.get(pid, 0) + amt
+            else:
+                own_totals[pid] = own_totals.get(pid, 0) + amt
+
+        item_splits_meta.append(
+            {
+                "restaurant_id": rest.id,
+                "restaurant_name": rest.name,
+                "dish_name": dish.name,
+                "quantity": item.quantity,
+                "line_total": line_total,
+                "is_shared": is_shared,
+                "shared_with": [
+                    {
+                        "display_name": member_map[pid].display_name,
+                        "share_amount": shares[pid],
+                    }
+                    for pid in participants
+                ],
+            }
+        )
+        by_restaurant.setdefault(rest.id, []).append(item)
 
     profile = host.profile
-    dist_km, eta = compute_cart_eta(
-        profile.lat, profile.lng, restaurant.lat, restaurant.lng, prep_times
-    )
-    serviceability = evaluate_delivery_serviceability(
-        profile_city=profile.city,
-        restaurant_city=restaurant.city,
-        distance_km=dist_km,
-        estimated_eta_minutes=eta,
-        restaurant_label=restaurant.name,
-    )
-    if not serviceability.allowed:
-        raise GroupError(
-            serviceability.error_code or "ERR_OUT_OF_DELIVERY_RANGE",
-            _clean_human_reason(serviceability.reason),
-            409,
+    kitchen_plans: list[tuple[Restaurant, int, int, list[dict[str, Any]]]] = []
+    for rid, r_items in by_restaurant.items():
+        rest = rest_map[rid]
+        agg_qty: dict[str, int] = {}
+        prep_times: list[int] = []
+        r_subtotal = 0
+        for it in r_items:
+            dish = dish_map[it.dish_id]
+            agg_qty[dish.id] = agg_qty.get(dish.id, 0) + it.quantity
+            prep_times.append(dish.prep_minutes)
+            r_subtotal += dish.price * it.quantity
+        dist_km, eta = compute_cart_eta(
+            profile.lat, profile.lng, rest.lat, rest.lng, prep_times
         )
+        serviceability = evaluate_delivery_serviceability(
+            profile_city=profile.city,
+            restaurant_city=rest.city,
+            distance_km=dist_km,
+            estimated_eta_minutes=eta,
+            restaurant_label=rest.name,
+        )
+        if not serviceability.allowed:
+            raise GroupError(
+                serviceability.error_code or "ERR_OUT_OF_DELIVERY_RANGE",
+                _clean_human_reason(serviceability.reason),
+                409,
+            )
+        snapshot_items = [
+            {
+                "dish_id": did,
+                "name": dish_map[did].name,
+                "unit_price": dish_map[did].price,
+                "quantity": qty,
+            }
+            for did, qty in sorted(agg_qty.items())
+        ]
+        kitchen_plans.append((rest, r_subtotal, eta, snapshot_items))
 
-    total = subtotal + DELIVERY_FEE
-    if total > HIGH_VALUE_THRESHOLD and not high_value_confirmed:
+    combined_delivery = DELIVERY_FEE * len(kitchen_plans)
+    combined_total = combined_subtotal + combined_delivery
+    if combined_total > HIGH_VALUE_THRESHOLD and not high_value_confirmed:
         raise GroupError(
             "ERR_HIGH_VALUE_CONFIRM_REQUIRED",
-            f"This group order is ₹{total} (over ₹{HIGH_VALUE_THRESHOLD}). Please confirm once more to place it.",
+            f"This group order is ₹{combined_total} (over ₹{HIGH_VALUE_THRESHOLD}). Please confirm once more to place it.",
             409,
         )
 
-    snapshot_items = [
+    members_meta = [
         {
-            "dish_id": did,
-            "name": dish_map[did].name,
-            "unit_price": dish_map[did].price,
-            "quantity": qty,
+            "display_name": m.display_name,
+            "is_host": m.user_id == group.host_user_id,
+            "own_total": own_totals.get(m.id, 0),
+            "shared_total": shared_totals.get(m.id, 0),
+            "amount_due": own_totals.get(m.id, 0) + shared_totals.get(m.id, 0),
         }
-        for did, qty in sorted(agg_qty.items())
+        for m in sorted_members
     ]
-    now = datetime.now(UTC)
-    confirmation_id = generate_confirmation_id()
-    cart_hash = compute_cart_hash(
-        host.id,
-        restaurant.id,
-        snapshot_items,
-        profile.address,
-        total,
-    )
-    confirmation = Confirmation(
-        id=confirmation_id,
-        user_id=host.id,
-        restaurant_id=restaurant.id,
-        cart_hash=cart_hash,
-        items_snapshot=snapshot_items,
-        subtotal=subtotal,
-        delivery_fee=DELIVERY_FEE,
-        total=total,
-        requires_high_value_reconfirm=total > HIGH_VALUE_THRESHOLD,
-        expires_at=now + timedelta(minutes=CONFIRMATION_TTL_MINUTES),
-        used_at=now,
-        created_at=now,
-    )
-    session.add(confirmation)
-    await session.flush()
 
-    order_id = f"ord_{secrets.token_hex(6)}"
-    order = Order(
-        id=order_id,
-        user_id=host.id,
-        restaurant_id=restaurant.id,
-        confirmation_id=confirmation_id,
-        delivery_address=profile.address,
-        subtotal=subtotal,
-        delivery_fee=DELIVERY_FEE,
-        total=total,
-        estimated_eta_minutes=eta,
-        placed_at=now,
-        items=[
-            OrderItem(
-                dish_id=it["dish_id"],
-                dish_name_snapshot=it["name"],
-                unit_price=it["unit_price"],
-                quantity=it["quantity"],
-            )
-            for it in snapshot_items
-        ],
-    )
-    session.add(order)
+    now = datetime.now(UTC)
+    created_order_ids: list[str] = []
+    for rest, r_subtotal, eta, snapshot_items in kitchen_plans:
+        r_total = r_subtotal + DELIVERY_FEE
+        confirmation_id = generate_confirmation_id()
+        cart_hash = compute_cart_hash(
+            host.id,
+            rest.id,
+            snapshot_items,
+            profile.address,
+            r_total,
+        )
+        confirmation = Confirmation(
+            id=confirmation_id,
+            user_id=host.id,
+            restaurant_id=rest.id,
+            cart_hash=cart_hash,
+            items_snapshot=snapshot_items,
+            subtotal=r_subtotal,
+            delivery_fee=DELIVERY_FEE,
+            total=r_total,
+            requires_high_value_reconfirm=combined_total > HIGH_VALUE_THRESHOLD,
+            expires_at=now + timedelta(minutes=CONFIRMATION_TTL_MINUTES),
+            used_at=now,
+            created_at=now,
+        )
+        session.add(confirmation)
+        await session.flush()
+
+        order_id = f"ord_{secrets.token_hex(6)}"
+        r_splits = [s for s in item_splits_meta if s["restaurant_id"] == rest.id]
+        group_meta = {
+            "is_group": True,
+            "code": group.code,
+            "kitchen_count": len(kitchen_plans),
+            "combined_total": combined_total,
+            "members": members_meta,
+            "item_splits": r_splits,
+        }
+        order = Order(
+            id=order_id,
+            user_id=host.id,
+            restaurant_id=rest.id,
+            confirmation_id=confirmation_id,
+            delivery_address=profile.address,
+            subtotal=r_subtotal,
+            delivery_fee=DELIVERY_FEE,
+            total=r_total,
+            estimated_eta_minutes=eta,
+            group_meta=group_meta,
+            placed_at=now,
+            items=[
+                OrderItem(
+                    dish_id=it["dish_id"],
+                    dish_name_snapshot=it["name"],
+                    unit_price=it["unit_price"],
+                    quantity=it["quantity"],
+                )
+                for it in snapshot_items
+            ],
+        )
+        session.add(order)
+        created_order_ids.append(order_id)
+
     group.status = "ordered"
-    group.order_id = order_id
+    group.order_id = created_order_ids[0]
+    group.order_ids = created_order_ids
+    group.restaurant_id = kitchen_plans[0][0].id
     await session.commit()
 
     return await get_group_snapshot(session, group.code, viewer_user_id=host.id)
+
+
+async def get_group_live_orders(session: AsyncSession, code: str) -> list[dict[str, Any]]:
+    """Return privacy-safe live order tracker data for every order placed by this table."""
+    group = await _load_group_with_relations(session, code)
+    if group is None:
+        raise GroupError("ERR_GROUP_NOT_FOUND", "We couldn't find a table with that code.", 404)
+
+    order_ids = list(group.order_ids or [])
+    if not order_ids and group.order_id:
+        order_ids = [group.order_id]
+    if not order_ids:
+        return []
+
+    stmt = (
+        select(Order)
+        .options(selectinload(Order.items))
+        .where(Order.id.in_(order_ids))
+        .execution_options(populate_existing=True)
+    )
+    orders = list((await session.scalars(stmt)).all())
+    if not orders:
+        return []
+    rest_ids = {o.restaurant_id for o in orders}
+    rests = list((await session.scalars(select(Restaurant).where(Restaurant.id.in_(rest_ids)))).all())
+    rest_map = {r.id: r.name for r in rests}
+
+    out: list[dict[str, Any]] = []
+    for order in sorted(orders, key=lambda o: o.placed_at):
+        lifecycle = compute_order_lifecycle(
+            placed_at=order.placed_at,
+            cancelled_at=order.cancelled_at,
+        )
+        out.append(
+            {
+                "order_id": order.id,
+                "restaurant_id": order.restaurant_id,
+                "restaurant_name": rest_map.get(order.restaurant_id, "Kitchen"),
+                "subtotal": order.subtotal,
+                "delivery_fee": order.delivery_fee,
+                "total": order.total,
+                "estimated_eta_minutes": order.estimated_eta_minutes,
+                "status": lifecycle.status,
+                "placed_at": order.placed_at.isoformat(),
+                "items": [
+                    {
+                        "name": it.dish_name_snapshot,
+                        "quantity": it.quantity,
+                        "line_total": it.unit_price * it.quantity,
+                    }
+                    for it in sorted(order.items, key=lambda x: x.dish_id)
+                ],
+                "timeline": [
+                    {
+                        "status": ev.status,
+                        "timestamp": ev.timestamp.isoformat(),
+                        "state": ev.state,
+                    }
+                    for ev in lifecycle.timeline
+                ],
+            }
+        )
+    return out
 
 
 async def get_group_snapshot(
@@ -757,12 +975,11 @@ async def get_group_snapshot(
     *,
     viewer_user_id: str | None = None,
 ) -> dict[str, Any]:
-    """Return full group table state with itemized own + shared ('contri') split bill."""
+    """Return full group table state with multi-kitchen breakdown & own/contri split bill."""
     group = await _load_group_with_relations(session, code)
     if group is None:
         raise GroupError("ERR_GROUP_NOT_FOUND", "We couldn't find a table with that code.", 404)
 
-    restaurant = await session.get(Restaurant, group.restaurant_id) if group.restaurant_id else None
     dish_ids = {item.dish_id for item in group.items}
     dishes = (
         list((await session.scalars(select(Dish).where(Dish.id.in_(dish_ids)))).all())
@@ -770,20 +987,33 @@ async def get_group_snapshot(
         else []
     )
     dish_map = {d.id: d for d in dishes}
+    rest_ids = {d.restaurant_id for d in dishes}
+    if group.restaurant_id:
+        rest_ids.add(group.restaurant_id)
+    rests = (
+        list((await session.scalars(select(Restaurant).where(Restaurant.id.in_(rest_ids)))).all())
+        if rest_ids
+        else []
+    )
+    rest_map = {r.id: r for r in rests}
+
     sorted_members = sorted(group.members, key=lambda m: m.joined_at)
     ordered_member_ids = [m.id for m in sorted_members]
     member_map = {m.id: m for m in sorted_members}
 
     own_totals: dict[str, int] = {m.id: 0 for m in sorted_members}
     shared_totals: dict[str, int] = {m.id: 0 for m in sorted_members}
+    kitchen_agg: dict[str, dict[str, Any]] = {}
     items_out: list[dict[str, Any]] = []
     subtotal = 0
 
     for item in sorted(group.items, key=lambda i: i.created_at):
         dish = dish_map.get(item.dish_id)
         owner = member_map.get(item.member_id)
-        if dish is None or owner is None:
+        rest = rest_map.get(dish.restaurant_id) if dish else None
+        if dish is None or owner is None or rest is None:
             continue
+
         participants = _resolve_participants(item, member_map, ordered_member_ids)
         if not participants:
             participants = [owner.id]
@@ -797,23 +1027,35 @@ async def get_group_snapshot(
             else:
                 own_totals[pid] = own_totals.get(pid, 0) + amount
 
-        # Safety check per member so the UI can cleanly enable/disable "Join split".
+        k_entry = kitchen_agg.setdefault(
+            rest.id,
+            {
+                "restaurant_id": rest.id,
+                "restaurant_name": rest.name,
+                "item_count": 0,
+                "subtotal": 0,
+            },
+        )
+        k_entry["item_count"] += item.quantity
+        k_entry["subtotal"] += line_total
+
         member_eligibility: dict[str, dict[str, Any]] = {}
-        if restaurant is not None:
-            for m in sorted_members:
-                ok, _c, why = _short_safety_tag(
-                    profile_diet=m.diet,
-                    profile_allergens=list(m.allergens),
-                    dish=dish,
-                    restaurant=restaurant,
-                )
-                member_eligibility[m.id] = {"safe": ok, "reason": why}
+        for m in sorted_members:
+            ok, _c, why = _short_safety_tag(
+                profile_diet=m.diet,
+                profile_allergens=list(m.allergens),
+                dish=dish,
+                restaurant=rest,
+            )
+            member_eligibility[m.id] = {"safe": ok, "reason": why}
 
         items_out.append(
             {
                 "id": item.id,
                 "member_id": owner.id,
                 "member_name": owner.display_name,
+                "restaurant_id": rest.id,
+                "restaurant_name": rest.name,
                 "dish_id": dish.id,
                 "dish_name": dish.name,
                 "unit_price": dish.price,
@@ -836,7 +1078,12 @@ async def get_group_snapshot(
             }
         )
 
+    primary_rest = rest_map.get(group.restaurant_id) if group.restaurant_id else None
     host_member = next((m for m in sorted_members if m.user_id == group.host_user_id), None)
+    order_ids = list(group.order_ids or [])
+    if not order_ids and group.order_id:
+        order_ids = [group.order_id]
+
     members_out = [
         {
             "id": m.id,
@@ -851,20 +1098,23 @@ async def get_group_snapshot(
         for m in sorted_members
     ]
 
+    delivery_fee = DELIVERY_FEE * len(kitchen_agg) if subtotal > 0 else 0
     return {
         "id": group.id,
         "code": group.code,
         "city": group.city,
         "status": group.status,
         "order_id": group.order_id,
-        "restaurant_id": restaurant.id if restaurant else None,
-        "restaurant_name": restaurant.name if restaurant else None,
+        "order_ids": order_ids,
+        "restaurant_id": primary_rest.id if primary_rest else None,
+        "restaurant_name": primary_rest.name if primary_rest else None,
+        "kitchens": list(kitchen_agg.values()),
         "host_member_id": host_member.id if host_member else None,
         "host_name": host_member.display_name if host_member else "Host",
         "viewer_is_host": bool(viewer_user_id and viewer_user_id == group.host_user_id),
         "members": members_out,
         "items": items_out,
         "subtotal": subtotal,
-        "delivery_fee": DELIVERY_FEE if subtotal > 0 else 0,
-        "grand_total": subtotal + (DELIVERY_FEE if subtotal > 0 else 0),
+        "delivery_fee": delivery_fee,
+        "grand_total": subtotal + delivery_fee,
     }

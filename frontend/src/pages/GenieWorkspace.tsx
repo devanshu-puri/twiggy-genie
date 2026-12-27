@@ -1124,6 +1124,7 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
             }
             onCancelOrder={(orderId) => void handleCancelOrder(orderId)}
             onReorderOrder={(order) => void handleReorderOrder(order)}
+            onNavigate={onNavigate}
           />
           <McpWiretapHud
             traces={traces}
@@ -1173,6 +1174,7 @@ export default function GenieWorkspace({ auth, onAuthChange, onSignOut, onNaviga
                   }}
                   onCancelOrder={(orderId) => void handleCancelOrder(orderId)}
                   onReorderOrder={(order) => void handleReorderOrder(order)}
+                  onNavigate={onNavigate}
                 />
               ) : (
                 <McpWiretapHud
