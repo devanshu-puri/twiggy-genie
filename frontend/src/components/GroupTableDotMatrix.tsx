@@ -225,3 +225,110 @@ export default function GroupTableDotMatrix({ size = "md", ordered = false }: Pr
     </span>
   );
 }
+
+const MICRO_PATTERNS: Record<"veg" | "jain" | "eggetarian" | "nonveg" | "allergy", string[]> = {
+  veg: [
+    "00110",
+    "01110",
+    "11110",
+    "11100",
+    "10000",
+  ],
+  jain: [
+    "00100",
+    "01110",
+    "11111",
+    "01110",
+    "00100",
+  ],
+  eggetarian: [
+    "00100",
+    "01110",
+    "01110",
+    "01110",
+    "00100",
+  ],
+  nonveg: [
+    "00100",
+    "01110",
+    "11011",
+    "11111",
+    "01110",
+  ],
+  allergy: [
+    "10001",
+    "01010",
+    "00100",
+    "01010",
+    "10001",
+  ],
+};
+
+export function MicroDotBadge({
+  kind,
+  label,
+}: {
+  kind: "veg" | "jain" | "eggetarian" | "nonveg" | "allergy";
+  label: string;
+}) {
+  const reducedMotion = Boolean(useReducedMotion());
+  const [tick, setTick] = useState(0);
+
+  useEffect(() => {
+    if (reducedMotion) return undefined;
+    const id = window.setInterval(() => setTick((t) => (t + 1) % 60), 260);
+    return () => window.clearInterval(id);
+  }, [reducedMotion]);
+
+  const pattern = MICRO_PATTERNS[kind];
+  const color =
+    kind === "allergy"
+      ? "#F87171"
+      : kind === "eggetarian"
+        ? "#FBBF24"
+        : kind === "nonveg"
+          ? "#FB923C"
+          : "#34D399";
+  const pillStyle =
+    kind === "allergy"
+      ? "border-red-400/30 bg-red-500/12 text-red-200"
+      : kind === "eggetarian"
+        ? "border-amber-400/30 bg-amber-500/12 text-amber-200"
+        : kind === "nonveg"
+          ? "border-[#FC8019]/35 bg-[#FC8019]/12 text-[#FFD1B3]"
+          : "border-emerald-400/30 bg-emerald-500/12 text-emerald-200";
+
+  return (
+    <span
+      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium ${pillStyle}`}
+    >
+      <svg width={14} height={14} viewBox="0 0 14 14" fill="none" aria-hidden="true">
+        {pattern.map((row, y) =>
+          row.split("").map((cell, x) => {
+            const lit = cell === "1";
+            const pulse =
+              lit && !reducedMotion
+                ? 0.58 + 0.42 * Math.sin(tick * 0.7 - (x + y) * 0.65)
+                : lit
+                  ? 0.96
+                  : 0.14;
+            return (
+              <rect
+                key={`${x},${y}`}
+                x={0.9 + x * 2.55}
+                y={0.9 + y * 2.55}
+                width={1.9}
+                height={1.9}
+                rx={0.5}
+                fill={color}
+                opacity={pulse}
+                style={{ transition: "opacity 220ms linear" }}
+              />
+            );
+          }),
+        )}
+      </svg>
+      <span>{label}</span>
+    </span>
+  );
+}

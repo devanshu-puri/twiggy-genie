@@ -19,7 +19,8 @@ import {
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import AppHeader from "../components/AppHeader";
 import CuisineDotIcon from "../components/CuisineDotIcon";
-import GroupTableDotMatrix from "../components/GroupTableDotMatrix";
+import GroupTableDotMatrix, { MicroDotBadge } from "../components/GroupTableDotMatrix";
+import LiquidGlassButton from "../components/LiquidGlassButton";
 import OrderStageDotMatrix from "../components/OrderStageDotMatrix";
 import {
   ALLERGENS,
@@ -780,12 +781,24 @@ export default function GroupOrderPage({
                 </div>
 
                 {auth ? (
-                  <div className="mt-4 rounded-xl border border-white/[0.08] bg-black/25 px-3.5 py-2.5 text-xs text-white/80">
-                    Hosting as <span className="font-semibold text-white">{auth.user.name}</span>{" "}
-                    · {auth.user.profile.city} · {DIET_LABELS[auth.user.profile.diet]}
-                    {auth.user.profile.allergens.length > 0
-                      ? ` · No ${auth.user.profile.allergens.map(humanAllergen).join(", ")}`
-                      : ""}
+                  <div className="mt-5 rounded-2xl border border-white/[0.08] bg-black/30 px-4 py-3">
+                    <p className="text-xs text-white/55">
+                      Hosting as{" "}
+                      <span className="ml-1 text-sm font-semibold text-white">{auth.user.name}</span>
+                    </p>
+                    <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                      <MicroDotBadge
+                        kind={auth.user.profile.diet}
+                        label={DIET_LABELS[auth.user.profile.diet]}
+                      />
+                      {auth.user.profile.allergens.map((a) => (
+                        <MicroDotBadge
+                          key={a}
+                          kind="allergy"
+                          label={`No ${humanAllergen(a)}`}
+                        />
+                      ))}
+                    </div>
                   </div>
                 ) : (
                   <p className="mt-4 text-xs text-amber-200/80">
@@ -796,15 +809,18 @@ export default function GroupOrderPage({
 
               <div className="mt-6 flex flex-wrap gap-2.5">
                 {auth ? (
-                  <button
-                    type="button"
+                  <LiquidGlassButton
+                    shape="pill"
+                    variant="brand"
                     disabled={busy}
                     onClick={() => void handleCreate()}
-                    className="inline-flex cursor-pointer items-center gap-2 rounded-full bg-gradient-to-r from-[#FF5200] to-[#FC8019] px-5 py-2.5 text-sm font-semibold text-white shadow-[0_10px_24px_-8px_rgba(255,82,0,0.65)] transition hover:brightness-110 disabled:opacity-60"
+                    className="w-full sm:w-auto"
                   >
-                    <Plus className="h-4 w-4" />
-                    Start a group order
-                  </button>
+                    <span className="inline-flex items-center gap-2 px-2 py-0.5 text-sm font-semibold text-white">
+                      <Plus className="h-4 w-4 text-[#FFB067]" />
+                      Start a group order
+                    </span>
+                  </LiquidGlassButton>
                 ) : (
                   <>
                     {onGuestLogin ? (
@@ -854,21 +870,35 @@ export default function GroupOrderPage({
                 </div>
 
                 {auth && !showCustomJoinFields ? (
-                  <div className="flex items-center justify-between rounded-xl border border-white/[0.08] bg-black/25 px-3.5 py-2.5 text-xs">
-                    <span className="text-white/80">
-                      Joining as <span className="font-semibold text-white">{auth.user.name}</span>{" "}
-                      · {DIET_LABELS[auth.user.profile.diet]}
-                      {auth.user.profile.allergens.length > 0
-                        ? ` · No ${auth.user.profile.allergens.map(humanAllergen).join(", ")}`
-                        : ""}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setShowCustomJoinFields(true)}
-                      className="shrink-0 cursor-pointer text-[11px] text-[#FFB088] hover:underline"
-                    >
-                      Change
-                    </button>
+                  <div className="rounded-2xl border border-white/[0.08] bg-black/30 px-4 py-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-xs text-white/55">
+                        Joining as{" "}
+                        <span className="ml-1 text-sm font-semibold text-white">
+                          {auth.user.name}
+                        </span>
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setShowCustomJoinFields(true)}
+                        className="shrink-0 cursor-pointer text-[11px] text-[#FFB088] hover:underline"
+                      >
+                        Change
+                      </button>
+                    </div>
+                    <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                      <MicroDotBadge
+                        kind={auth.user.profile.diet}
+                        label={DIET_LABELS[auth.user.profile.diet]}
+                      />
+                      {auth.user.profile.allergens.map((a) => (
+                        <MicroDotBadge
+                          key={a}
+                          kind="allergy"
+                          label={`No ${humanAllergen(a)}`}
+                        />
+                      ))}
+                    </div>
                   </div>
                 ) : (
                   <>
@@ -948,13 +978,15 @@ export default function GroupOrderPage({
                   </>
                 )}
 
-                <button
+                <LiquidGlassButton
                   type="submit"
+                  shape="pill"
+                  variant="brand"
                   disabled={busy}
-                  className="w-full cursor-pointer rounded-full bg-gradient-to-r from-[#FF5200] to-[#FC8019] px-5 py-2.5 text-sm font-semibold text-white transition hover:brightness-110 disabled:opacity-60"
+                  className="w-full"
                 >
-                  Join table
-                </button>
+                  <span className="py-0.5 text-sm font-semibold text-white">Join table</span>
+                </LiquidGlassButton>
               </form>
             </section>
           </div>
