@@ -35,10 +35,7 @@ Thumbs.db
 .vscode/
 .idea/
 
-# Local-only planning, agent scaffolding & study notes (kept locally, excluded from public repo)
+# Local-only planning & study notes (kept locally, excluded from public repo)
 builder/
-.agents/
-AGENTS.md
-skills-lock.json
 docs/AI_LOG.md
 docs/interview_walkthrough_deep_dive_codebase_guide.md
